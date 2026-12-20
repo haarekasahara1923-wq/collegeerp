@@ -114,16 +114,14 @@ export default function AdmissionsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selectedProgram = programs.find((p) => p.id === programId);
-  const isPgProgram = selectedProgram?.degreeLevel === "PG";
-
   const docList = [
     "Aadhaar Card",
     "PAN Card",
     "10th Marksheet",
-    ...(isPgProgram
-      ? ["1st Year Marksheet", "2nd Year Marksheet", "3rd Year Marksheet"]
-      : ["12th Marksheet"]),
+    "12th Marksheet",
+    "1st Year Marksheet",
+    "2nd Year Marksheet",
+    "3rd Year Marksheet",
     "Samagra ID",
     "APAAR ID",
     "Caste Certificate",
@@ -287,6 +285,24 @@ export default function AdmissionsPage() {
           <Award className="h-4 w-4" /> Generate Merit List
         </Button>
       </div>
+
+      {noticeMsg && lastSubmittedAppId && (
+        <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 text-sm flex flex-wrap items-center justify-between gap-3">
+          <span className="font-medium text-emerald-800 dark:text-emerald-200">{noticeMsg}</span>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/admissions/${lastSubmittedAppId}/download?format=pdf`}>
+              <Button type="button" size="sm">
+                <FileText className="h-4 w-4" /> Download Form PDF + Attached Docs
+              </Button>
+            </a>
+            <a href={`/api/admissions/${lastSubmittedAppId}/download?format=docx`}>
+              <Button type="button" size="sm" variant="outline">
+                <FileDown className="h-4 w-4" /> Download Form DOCX + Attached Docs
+              </Button>
+            </a>
+          </div>
+        </div>
+      )}
 
       <Card>
         <CardHeader>
@@ -549,7 +565,23 @@ export default function AdmissionsPage() {
               </div>
             )}
 
-            <Button type="submit">Submit Admission Application</Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit">Submit Admission Application</Button>
+              {lastSubmittedAppId && (
+                <>
+                  <a href={`/api/admissions/${lastSubmittedAppId}/download?format=pdf`}>
+                    <Button type="button" variant="outline">
+                      <FileText className="h-4 w-4" /> Download Form PDF + Attached Docs
+                    </Button>
+                  </a>
+                  <a href={`/api/admissions/${lastSubmittedAppId}/download?format=docx`}>
+                    <Button type="button" variant="outline">
+                      <FileDown className="h-4 w-4" /> Download Form DOCX + Attached Docs
+                    </Button>
+                  </a>
+                </>
+              )}
+            </div>
           </form>
         </CardContent>
       </Card>
