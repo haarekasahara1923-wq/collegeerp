@@ -17,6 +17,7 @@ interface StudentOpt {
   fullName: string;
   enrollmentNumber: string;
   mobile: string;
+  category?: string | null;
   instituteId: string;
   programId: string;
 }
@@ -74,6 +75,8 @@ export default function FeesAdminPage() {
   // Search & Ledger Filters
   const [filterInstId, setFilterInstId] = useState("");
   const [filterProgId, setFilterProgId] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [scholarshipOnly, setScholarshipOnly] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
 
@@ -178,11 +181,42 @@ export default function FeesAdminPage() {
   }
 
   const studentMap = new Map(students.map((s) => [s.id, s]));
+  const progMap = new Map(programs.map((p) => [p.id, p]));
+
+  // Aggregate fee/scholarship totals per student from demands
+  const studentFeeAgg = new Map<
+    string,
+    { total: number; waiver: number; scholarship: number; paid: number; remaining: number }
+  >();
+  for (const d of demands) {
+    const cur = studentFeeAgg.get(d.studentId) ?? {
+      total: 0,
+      waiver: 0,
+      scholarship: 0,
+      paid: 0,
+      remaining: 0,
+    };
+    const net = Math.max(0, d.totalAmountPaise - d.concessionPaise);
+    cur.total += d.totalAmountPaise;
+    cur.waiver += d.waiverPaise;
+    cur.scholarship += d.scholarshipPaise;
+    cur.paid += d.paidAmountPaise;
+    cur.remaining += Math.max(0, net - d.paidAmountPaise);
+    studentFeeAgg.set(d.studentId, cur);
+  }
 
   // Filtered students & ledger
-  const filteredStudents = students.filter((s) => {
+  const baseCourseStudents = students.filter((s) => {
     if (filterInstId && s.instituteId !== filterInstId) return false;
     if (filterProgId && s.programId !== filterProgId) return false;
+    return true;
+  });
+
+  const filteredStudents = baseCourseStudents.filter((s) => {
+    const cat = (s.category || "GENERAL").toUpperCase();
+    if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
+    if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
+    if (scholarshipOnly && (studentFeeAgg.get(s.id)?.scholarship ?? 0) <= 0) return false;
     if (appliedSearch.trim()) {
       const q = appliedSearch.trim().toLowerCase();
       return (
@@ -194,13 +228,35 @@ export default function FeesAdminPage() {
     return true;
   });
 
+  const scStCount = baseCourseStudents.filter((s) => {
+    const c = (s.category || "").toUpperCase();
+    return c === "SC" || c === "ST";
+  }).length;
+  const obcCount = baseCourseStudents.filter(
+    (s) => (s.category || "").toUpperCase() === "OBC"
+  ).length;
+  const genCount = baseCourseStudents.filter(
+    (s) => (s.category || "GENERAL").toUpperCase() === "GENERAL"
+  ).length;
+  const ewsCount = baseCourseStudents.filter(
+    (s) => (s.category || "").toUpperCase() === "EWS"
+  ).length;
+
   const filteredStudentIds = new Set(filteredStudents.map((s) => s.id));
   const filteredLedger = ledger.filter((l) => filteredStudentIds.has(l.studentId));
 
-  const buildLedgerUrl = (scope: "STUDENT" | "COURSE" | "COLLEGE") => {
+  const buildLedgerUrl = (scope: "STUDENT" | "COURSE" | "COLLEGE" | "CASTE_SUMMARY") => {
     const params = new URLSearchParams();
     if (filterInstId) params.set("instituteId", filterInstId);
-    if (scope === "COURSE" && filterProgId) params.set("programId", filterProgId);
+    if ((scope === "COURSE" || scope === "CASTE_SUMMARY") && filterProgId) {
+      params.set("programId", filterProgId);
+    }
+    if (scope === "CASTE_SUMMARY") {
+      params.set("reportType", "summary");
+      if (filterCategory) params.set("category", filterCategory);
+      if (scholarshipOnly) params.set("scholarshipOnly", "true");
+      if (appliedSearch.trim()) params.set("q", appliedSearch.trim());
+    }
     if (scope === "STUDENT") {
       if (filteredStudents.length === 1) {
         params.set("studentId", filteredStudents[0].id);
@@ -428,7 +484,7 @@ export default function FeesAdminPage() {
           <CardTitle className="text-base">Search &amp; Download Fee Ledger ({filteredLedger.length} entries)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid sm:grid-cols-4 gap-3 items-end">
+          <div className="grid sm:grid-cols-5 gap-3 items-end">
             <div>
               <Label className="text-xs">College / Institute</Label>
               <Select value={filterInstId} onChange={(e) => setFilterInstId(e.target.value)} className="mt-1">
@@ -450,9 +506,21 @@ export default function FeesAdminPage() {
               </Select>
             </div>
             <div>
-              <Label className="text-xs">Enrollment No. / Student Name / Mobile</Label>
+              <Label className="text-xs">Caste / Category</Label>
+              <Select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="mt-1">
+                <option value="">All Categories</option>
+                <option value="SC_ST">SC / ST (Combined)</option>
+                <option value="SC">SC</option>
+                <option value="ST">ST</option>
+                <option value="OBC">OBC</option>
+                <option value="GENERAL">General</option>
+                <option value="EWS">EWS</option>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Enrollment / Name / Mobile</Label>
               <Input
-                placeholder="Search name, enrollment, mobile..."
+                placeholder="Search name, enroll, mobile..."
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 className="mt-1"
@@ -468,6 +536,8 @@ export default function FeesAdminPage() {
                 onClick={() => {
                   setFilterInstId("");
                   setFilterProgId("");
+                  setFilterCategory("");
+                  setScholarshipOnly(false);
                   setSearchInput("");
                   setAppliedSearch("");
                 }}
@@ -477,7 +547,38 @@ export default function FeesAdminPage() {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
+              <input
+                type="checkbox"
+                checked={scholarshipOnly}
+                onChange={(e) => setScholarshipOnly(e.target.checked)}
+              />
+              <span>Show Caste-wise Scholarship Recipients Only</span>
+            </label>
+
+            <div className="flex flex-wrap gap-2 text-xs">
+              <button type="button" onClick={() => setFilterCategory("SC_ST")}>
+                <Badge variant="default">SC / ST: {scStCount}</Badge>
+              </button>
+              <button type="button" onClick={() => setFilterCategory("OBC")}>
+                <Badge variant="warning">OBC: {obcCount}</Badge>
+              </button>
+              <button type="button" onClick={() => setFilterCategory("GENERAL")}>
+                <Badge variant="secondary">General: {genCount}</Badge>
+              </button>
+              <button type="button" onClick={() => setFilterCategory("EWS")}>
+                <Badge variant="secondary">EWS: {ewsCount}</Badge>
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-wrap gap-2">
+            <a href={buildLedgerUrl("CASTE_SUMMARY")}>
+              <Button size="sm" variant="default">
+                <FileText className="h-3.5 w-3.5" /> Download Caste-wise Fee &amp; Scholarship List PDF
+              </Button>
+            </a>
             <a href={buildLedgerUrl("STUDENT")}>
               <Button size="sm" variant="outline">
                 <FileText className="h-3.5 w-3.5" /> Download Student Ledger PDF
@@ -491,10 +592,62 @@ export default function FeesAdminPage() {
               </a>
             )}
             <a href={buildLedgerUrl("COLLEGE")}>
-              <Button size="sm">
+              <Button size="sm" variant="outline">
                 <FileText className="h-3.5 w-3.5" /> Download Full College Fee Ledger PDF
               </Button>
             </a>
+          </div>
+
+          {/* Caste-wise & Course-wise Student Fee Details Table */}
+          <div className="overflow-x-auto border rounded-lg p-2">
+            <div className="text-xs font-semibold mb-2 text-slate-600 dark:text-slate-300">
+              Filtered Students Fee &amp; Scholarship Details ({filteredStudents.length} students)
+            </div>
+            <table className="w-full text-xs text-left">
+              <thead className="border-b text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Student (Enroll / Mobile)</th>
+                  <th className="py-2 pr-3">Course</th>
+                  <th className="py-2 pr-3">Caste</th>
+                  <th className="py-2 pr-3">Total Fee</th>
+                  <th className="py-2 pr-3">Scholarship</th>
+                  <th className="py-2 pr-3">Paid</th>
+                  <th className="py-2">Remaining</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {filteredStudents.map((s) => {
+                  const agg = studentFeeAgg.get(s.id) ?? {
+                    total: 0,
+                    waiver: 0,
+                    scholarship: 0,
+                    paid: 0,
+                    remaining: 0,
+                  };
+                  return (
+                    <tr key={s.id}>
+                      <td className="py-2 pr-3 font-medium">
+                        {s.fullName}
+                        <div className="text-slate-400 font-mono">{s.enrollmentNumber} &bull; {s.mobile}</div>
+                      </td>
+                      <td className="py-2 pr-3">{progMap.get(s.programId)?.name ?? "—"}</td>
+                      <td className="py-2 pr-3"><Badge variant="secondary">{s.category || "GENERAL"}</Badge></td>
+                      <td className="py-2 pr-3">{formatPaise(agg.total)}</td>
+                      <td className="py-2 pr-3 text-blue-600 font-medium">{formatPaise(agg.scholarship)}</td>
+                      <td className="py-2 pr-3 text-emerald-600">{formatPaise(agg.paid)}</td>
+                      <td className="py-2 font-semibold text-amber-600">{formatPaise(agg.remaining)}</td>
+                    </tr>
+                  );
+                })}
+                {filteredStudents.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="py-4 text-center text-slate-500">
+                      No students match the selected Caste / Course / Search filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
           </div>
 
           <div className="overflow-x-auto">

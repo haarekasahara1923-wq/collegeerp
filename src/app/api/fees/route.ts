@@ -53,6 +53,7 @@ export async function GET() {
         fullName: students.fullName,
         enrollmentNumber: students.enrollmentNumber,
         mobile: students.mobile,
+        category: students.category,
         instituteId: students.instituteId,
         programId: students.programId,
       })
