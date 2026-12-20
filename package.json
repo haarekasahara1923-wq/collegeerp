@@ -6,21 +6,52 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:push": "drizzle-kit push",
+    "db:seed": "tsx src/db/seed.ts",
+    "dooper:seed": "tsx src/db/seed-dooper.ts"
   },
   "dependencies": {
+    "@hookform/resolvers": "^7.0.24",
+    "@neondatabase/serverless": "^1.2.2",
+    "@tanstack/react-table": "^9.3.1",
+    "bcryptjs": "^3.0.3",
+    "class-variance-authority": "^0.7.1",
+    "cloudinary": "^2.12.0",
+    "clsx": "^2.1.1",
+    "date-fns": "^4.4.0",
+    "drizzle-orm": "^0.45.4",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^1.94.0",
+    "next": "14.2.25",
+    "next-auth": "^5.0.0-beta.25",
+    "pdf-lib": "^1.17.1",
+    "qrcode": "^1.5.4",
+    "razorpay": "^2.9.8",
     "react": "^18",
     "react-dom": "^18",
-    "next": "14.2.25"
+    "react-hook-form": "^7.94.0",
+    "recharts": "^3.11.3",
+    "resend": "^6.50.0",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "^5",
+    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^18",
     "@types/react-dom": "^18",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^8",
+    "eslint-config-next": "14.2.25",
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
-    "eslint": "^8",
-    "eslint-config-next": "14.2.25"
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "vitest": "^2.1.9"
   }
 }

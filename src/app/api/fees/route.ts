@@ -1,0 +1,275 @@
+import { NextRequest, NextResponse } from "next/server";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import {
+  commissionLedgerEntries,
+  commissionPlans,
+  feeDemands,
+  feeHeads,
+  feePayments,
+  students,
+} from "@/db/schema";
+import { requirePermission } from "@/lib/tenant-context";
+import { ensureDefaultAccounts, postBalancedVoucher } from "@/lib/engines/accounting";
+import { calculateCommission } from "@/lib/engines/commission";
+import { writeAuditLog } from "@/lib/audit";
+
+export async function GET() {
+  let ctx;
+  try {
+    ctx = await requirePermission("fees", "view");
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const [heads, demands, payments, studentList] = await Promise.all([
+    db
+      .select()
+      .from(feeHeads)
+      .where(and(eq(feeHeads.tenantId, ctx.tenantId), isNull(feeHeads.deletedAt))),
+    db
+      .select()
+      .from(feeDemands)
+      .where(and(eq(feeDemands.tenantId, ctx.tenantId), isNull(feeDemands.deletedAt)))
+      .orderBy(desc(feeDemands.createdAt)),
+    db
+      .select()
+      .from(feePayments)
+      .where(and(eq(feePayments.tenantId, ctx.tenantId), isNull(feePayments.deletedAt)))
+      .orderBy(desc(feePayments.createdAt)),
+    db
+      .select({
+        id: students.id,
+        fullName: students.fullName,
+        enrollmentNumber: students.enrollmentNumber,
+        instituteId: students.instituteId,
+      })
+      .from(students)
+      .where(and(eq(students.tenantId, ctx.tenantId), isNull(students.deletedAt))),
+  ]);
+
+  return NextResponse.json({
+    feeHeads: heads,
+    demands,
+    payments,
+    students: studentList,
+  });
+}
+
+const postSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("CREATE_FEE_HEAD"),
+    code: z.string().min(2).max(32),
+    name: z.string().min(2).max(120),
+    isGstApplicable: z.boolean().default(false),
+    isRefundable: z.boolean().default(false),
+  }),
+  z.object({
+    action: z.literal("CREATE_DEMAND"),
+    studentId: z.string().uuid(),
+    semesterNumber: z.number().int().min(1).max(12).default(1),
+    totalAmountPaise: z.number().int().min(100),
+    concessionPaise: z.number().int().min(0).default(0),
+  }),
+  z.object({
+    action: z.literal("RECORD_PAYMENT"),
+    demandId: z.string().uuid(),
+    amountPaise: z.number().int().min(100),
+    mode: z.enum(["CASH", "UPI", "NEFT", "CHEQUE", "DD", "RAZORPAY"]).default("UPI"),
+    razorpayPaymentId: z.string().optional(),
+  }),
+]);
+
+export async function POST(req: NextRequest) {
+  let ctx;
+  try {
+    ctx = await requirePermission("fees", "create");
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = postSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Validation failed" }, { status: 400 });
+  }
+
+  const d = parsed.data;
+
+  if (d.action === "CREATE_FEE_HEAD") {
+    const [head] = await db
+      .insert(feeHeads)
+      .values({
+        tenantId: ctx.tenantId,
+        code: d.code.toUpperCase(),
+        name: d.name,
+        isGstApplicable: d.isGstApplicable,
+        isRefundable: d.isRefundable,
+        createdBy: ctx.userId,
+      })
+      .returning();
+    return NextResponse.json({ feeHead: head });
+  }
+
+  if (d.action === "CREATE_DEMAND") {
+    const [student] = await db
+      .select()
+      .from(students)
+      .where(and(eq(students.id, d.studentId), eq(students.tenantId, ctx.tenantId)))
+      .limit(1);
+
+    if (!student) {
+      return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    }
+
+    const [demand] = await db
+      .insert(feeDemands)
+      .values({
+        tenantId: ctx.tenantId,
+        instituteId: student.instituteId,
+        studentId: student.id,
+        semesterNumber: d.semesterNumber,
+        totalAmountPaise: d.totalAmountPaise,
+        concessionPaise: d.concessionPaise,
+        dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        status: "PENDING",
+        createdBy: ctx.userId,
+      })
+      .returning();
+
+    return NextResponse.json({ demand });
+  }
+
+  // RECORD_PAYMENT
+  const [demand] = await db
+    .select()
+    .from(feeDemands)
+    .where(and(eq(feeDemands.id, d.demandId), eq(feeDemands.tenantId, ctx.tenantId)))
+    .limit(1);
+
+  if (!demand) {
+    return NextResponse.json({ error: "Fee demand not found" }, { status: 404 });
+  }
+
+  const receiptNo = `RCPT/${new Date().getFullYear().toString().slice(-2)}/${Date.now()
+    .toString()
+    .slice(-6)}`;
+
+  const [payment] = await db
+    .insert(feePayments)
+    .values({
+      tenantId: ctx.tenantId,
+      instituteId: demand.instituteId,
+      demandId: demand.id,
+      studentId: demand.studentId,
+      amountPaise: d.amountPaise,
+      mode: d.mode,
+      receiptNumber: receiptNo,
+      razorpayPaymentId: d.razorpayPaymentId ?? null,
+      status: "CAPTURED",
+      createdBy: ctx.userId,
+    })
+    .returning();
+
+  const newPaid = demand.paidAmountPaise + d.amountPaise;
+  const netDue = Math.max(0, demand.totalAmountPaise - demand.concessionPaise);
+  const newStatus = newPaid >= netDue ? "PAID" : "PARTIAL";
+
+  await db
+    .update(feeDemands)
+    .set({ paidAmountPaise: newPaid, status: newStatus, updatedAt: new Date() })
+    .where(eq(feeDemands.id, demand.id));
+
+  // Auto-post balanced Receipt Voucher to GL
+  const coa = await ensureDefaultAccounts(ctx.tenantId);
+  await postBalancedVoucher({
+    tenantId: ctx.tenantId,
+    instituteId: demand.instituteId,
+    voucherType: "RECEIPT",
+    narration: `Fee Receipt ${receiptNo} (${d.mode})`,
+    lines: [
+      { accountId: coa.bankAccountId, debitPaise: d.amountPaise, creditPaise: 0 },
+      { accountId: coa.feeIncomeAccountId, debitPaise: 0, creditPaise: d.amountPaise },
+    ],
+    createdBy: ctx.userId,
+  });
+
+  // Auto-trigger Consultant Commission on first installment if student has consultantId
+  const [student] = await db
+    .select()
+    .from(students)
+    .where(eq(students.id, demand.studentId))
+    .limit(1);
+
+  if (student?.consultantId && demand.paidAmountPaise === 0) {
+    const [plan] = await db
+      .select()
+      .from(commissionPlans)
+      .where(
+        and(
+          eq(commissionPlans.tenantId, ctx.tenantId),
+          eq(commissionPlans.isActive, true),
+          isNull(commissionPlans.deletedAt)
+        )
+      )
+      .limit(1);
+
+    if (plan) {
+      const calc = calculateCommission({
+        plan: {
+          basis: plan.basis,
+          flatAmountPaise: plan.flatAmountPaise,
+          rateBps: plan.rateBps,
+          holdPeriodDays: plan.holdPeriodDays,
+          tds194hRateBps: plan.tds194hRateBps,
+        },
+        admissionsCountThisYear: 1,
+        tuitionFeePaise: demand.totalAmountPaise,
+        totalFeePaise: demand.totalAmountPaise,
+        collectedFeePaise: d.amountPaise,
+      });
+
+      const [latestLedger] = await db
+        .select({ runningBalancePaise: commissionLedgerEntries.runningBalancePaise })
+        .from(commissionLedgerEntries)
+        .where(
+          and(
+            eq(commissionLedgerEntries.tenantId, ctx.tenantId),
+            eq(commissionLedgerEntries.consultantId, student.consultantId)
+          )
+        )
+        .orderBy(desc(commissionLedgerEntries.createdAt))
+        .limit(1);
+
+      const prevBal = latestLedger?.runningBalancePaise ?? 0;
+
+      if (calc.grossCommissionPaise > 0) {
+        await db.insert(commissionLedgerEntries).values({
+          tenantId: ctx.tenantId,
+          consultantId: student.consultantId,
+          studentId: student.id,
+          planId: plan.id,
+          entryType: "ACCRUAL",
+          amountPaise: calc.grossCommissionPaise,
+          runningBalancePaise: prevBal + calc.grossCommissionPaise,
+          status: calc.status,
+          narration: `Auto-accrual on first installment (${receiptNo}) for ${student.fullName}`,
+          createdBy: ctx.userId,
+        });
+      }
+    }
+  }
+
+  await writeAuditLog({
+    tenantId: ctx.tenantId,
+    actorUserId: ctx.userId,
+    actorAccountType: ctx.accountType,
+    action: "FEE_PAYMENT_RECORDED",
+    entityType: "fee_payment",
+    entityId: payment.id,
+    newValues: { receiptNo, amountPaise: d.amountPaise, mode: d.mode },
+  });
+
+  return NextResponse.json({ payment });
+}
