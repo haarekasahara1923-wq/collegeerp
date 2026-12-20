@@ -14,7 +14,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Student Information (SIS)", labelHi: "छात्र सूचना", href: "/admin/students" },
   { label: "Admissions & CRM", labelHi: "प्रवेश", href: "/admin/admissions" },
   { label: "Consultants & Commissions", labelHi: "कंसल्टेंट", href: "/admin/consultants" },
-  { label: "Fees & Razorpay", labelHi: "शुल्क", href: "/admin/fees" },
+  { label: "Fee Management", labelHi: "शुल्क", href: "/admin/fees" },
   { label: "Accounting & GL", labelHi: "लेखांकन", href: "/admin/accounting" },
   { label: "Attendance & LMS", labelHi: "उपस्थिति", href: "/admin/attendance" },
   { label: "Exams & Results", labelHi: "परीक्षा", href: "/admin/exams" },

@@ -9,6 +9,8 @@ import {
   feeHeads,
   feeLedgerEntries,
   feePayments,
+  institutes,
+  programs,
   students,
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
@@ -24,7 +26,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [heads, demands, payments, ledger, studentList] = await Promise.all([
+  const [heads, demands, payments, ledger, studentList, instList, progList] = await Promise.all([
     db
       .select()
       .from(feeHeads)
@@ -44,16 +46,26 @@ export async function GET() {
       .from(feeLedgerEntries)
       .where(and(eq(feeLedgerEntries.tenantId, ctx.tenantId), isNull(feeLedgerEntries.deletedAt)))
       .orderBy(desc(feeLedgerEntries.createdAt))
-      .limit(100),
+      .limit(200),
     db
       .select({
         id: students.id,
         fullName: students.fullName,
         enrollmentNumber: students.enrollmentNumber,
+        mobile: students.mobile,
         instituteId: students.instituteId,
+        programId: students.programId,
       })
       .from(students)
       .where(and(eq(students.tenantId, ctx.tenantId), isNull(students.deletedAt))),
+    db
+      .select({ id: institutes.id, name: institutes.name })
+      .from(institutes)
+      .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
+    db
+      .select({ id: programs.id, name: programs.name, instituteId: programs.instituteId })
+      .from(programs)
+      .where(and(eq(programs.tenantId, ctx.tenantId), isNull(programs.deletedAt))),
   ]);
 
   return NextResponse.json({
@@ -62,6 +74,8 @@ export async function GET() {
     payments,
     ledger,
     students: studentList,
+    institutes: instList,
+    programs: progList,
   });
 }
 
@@ -89,6 +103,18 @@ const postSchema = z.discriminatedUnion("action", [
     amountPaise: z.number().int().min(100),
     mode: z.enum(["CASH", "UPI", "NEFT", "CHEQUE", "DD", "RAZORPAY"]).default("UPI"),
     razorpayPaymentId: z.string().optional(),
+  }),
+  z.object({
+    action: z.literal("CREATE_AND_PAY"),
+    studentId: z.string().uuid(),
+    semesterNumber: z.number().int().min(1).max(12).default(1),
+    totalAmountPaise: z.number().int().min(100),
+    waiverPaise: z.number().int().min(0).default(0),
+    scholarshipPaise: z.number().int().min(0).default(0),
+    previousDuesPaise: z.number().int().min(0).default(0),
+    installmentsCount: z.number().int().min(1).max(12).default(1),
+    depositAmountPaise: z.number().int().min(100),
+    mode: z.enum(["CASH", "UPI", "NEFT", "CHEQUE", "DD", "RAZORPAY"]).default("UPI"),
   }),
 ]);
 
@@ -183,17 +209,79 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ demand });
   }
 
-  // RECORD_PAYMENT
-  const [demand] = await db
-    .select()
-    .from(feeDemands)
-    .where(and(eq(feeDemands.id, d.demandId), eq(feeDemands.tenantId, ctx.tenantId)))
-    .limit(1);
+  // CREATE_AND_PAY or RECORD_PAYMENT
+  let targetDemand;
+  let payAmountPaise = 0;
+  let payMode: "CASH" | "UPI" | "NEFT" | "CHEQUE" | "DD" | "RAZORPAY" = "UPI";
+  let rzpPayId: string | null = null;
 
-  if (!demand) {
-    return NextResponse.json({ error: "Fee demand not found" }, { status: 404 });
+  if (d.action === "CREATE_AND_PAY") {
+    const [st] = await db
+      .select()
+      .from(students)
+      .where(and(eq(students.id, d.studentId), eq(students.tenantId, ctx.tenantId)))
+      .limit(1);
+
+    if (!st) {
+      return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    }
+
+    const grossPaise = d.totalAmountPaise + d.previousDuesPaise;
+    const concessionPaise = d.waiverPaise + d.scholarshipPaise;
+    const netPayablePaise = Math.max(0, grossPaise - concessionPaise);
+
+    const [createdDemand] = await db
+      .insert(feeDemands)
+      .values({
+        tenantId: ctx.tenantId,
+        instituteId: st.instituteId,
+        studentId: st.id,
+        semesterNumber: d.semesterNumber,
+        totalAmountPaise: grossPaise,
+        waiverPaise: d.waiverPaise,
+        scholarshipPaise: d.scholarshipPaise,
+        previousDuesPaise: d.previousDuesPaise,
+        concessionPaise,
+        installmentsCount: d.installmentsCount,
+        dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
+        status: "PENDING",
+        createdBy: ctx.userId,
+      })
+      .returning();
+
+    const prevDemandBal = await getLatestStudentFeeBalance(ctx.tenantId, st.id);
+    await db.insert(feeLedgerEntries).values({
+      tenantId: ctx.tenantId,
+      studentId: st.id,
+      demandId: createdDemand.id,
+      entryType: "DEMAND",
+      debitPaise: netPayablePaise,
+      creditPaise: 0,
+      runningBalancePaise: prevDemandBal + netPayablePaise,
+      narration: `Fee Demand (Sem ${d.semesterNumber}, ${d.installmentsCount} Installment(s))`,
+      createdBy: ctx.userId,
+    });
+
+    targetDemand = createdDemand;
+    payAmountPaise = d.depositAmountPaise;
+    payMode = d.mode;
+  } else {
+    const [existingDemand] = await db
+      .select()
+      .from(feeDemands)
+      .where(and(eq(feeDemands.id, d.demandId), eq(feeDemands.tenantId, ctx.tenantId)))
+      .limit(1);
+
+    if (!existingDemand) {
+      return NextResponse.json({ error: "Fee demand not found" }, { status: 404 });
+    }
+    targetDemand = existingDemand;
+    payAmountPaise = d.amountPaise;
+    payMode = d.mode;
+    rzpPayId = d.razorpayPaymentId ?? null;
   }
 
+  const demand = targetDemand;
   const receiptNo = `RCPT/${new Date().getFullYear().toString().slice(-2)}/${Date.now()
     .toString()
     .slice(-6)}`;
@@ -205,16 +293,16 @@ export async function POST(req: NextRequest) {
       instituteId: demand.instituteId,
       demandId: demand.id,
       studentId: demand.studentId,
-      amountPaise: d.amountPaise,
-      mode: d.mode,
+      amountPaise: payAmountPaise,
+      mode: payMode,
       receiptNumber: receiptNo,
-      razorpayPaymentId: d.razorpayPaymentId ?? null,
+      razorpayPaymentId: rzpPayId,
       status: "CAPTURED",
       createdBy: ctx.userId,
     })
     .returning();
 
-  const newPaid = demand.paidAmountPaise + d.amountPaise;
+  const newPaid = demand.paidAmountPaise + payAmountPaise;
   const netDue = Math.max(0, demand.totalAmountPaise - demand.concessionPaise);
   const newStatus = newPaid >= netDue ? "PAID" : "PARTIAL";
 
@@ -232,10 +320,10 @@ export async function POST(req: NextRequest) {
     paymentId: payment.id,
     entryType: "PAYMENT",
     debitPaise: 0,
-    creditPaise: d.amountPaise,
-    runningBalancePaise: Math.max(0, prevBal - d.amountPaise),
+    creditPaise: payAmountPaise,
+    runningBalancePaise: Math.max(0, prevBal - payAmountPaise),
     receiptNumber: receiptNo,
-    narration: `Fee Deposited via ${d.mode} (${receiptNo})`,
+    narration: `Fee Deposited via ${payMode} (${receiptNo})`,
     createdBy: ctx.userId,
   });
 
@@ -245,10 +333,10 @@ export async function POST(req: NextRequest) {
     tenantId: ctx.tenantId,
     instituteId: demand.instituteId,
     voucherType: "RECEIPT",
-    narration: `Fee Receipt ${receiptNo} (${d.mode})`,
+    narration: `Fee Receipt ${receiptNo} (${payMode})`,
     lines: [
-      { accountId: coa.bankAccountId, debitPaise: d.amountPaise, creditPaise: 0 },
-      { accountId: coa.feeIncomeAccountId, debitPaise: 0, creditPaise: d.amountPaise },
+      { accountId: coa.bankAccountId, debitPaise: payAmountPaise, creditPaise: 0 },
+      { accountId: coa.feeIncomeAccountId, debitPaise: 0, creditPaise: payAmountPaise },
     ],
     createdBy: ctx.userId,
   });
@@ -285,7 +373,7 @@ export async function POST(req: NextRequest) {
         admissionsCountThisYear: 1,
         tuitionFeePaise: demand.totalAmountPaise,
         totalFeePaise: demand.totalAmountPaise,
-        collectedFeePaise: d.amountPaise,
+        collectedFeePaise: payAmountPaise,
       });
 
       const [latestLedger] = await db
@@ -326,8 +414,8 @@ export async function POST(req: NextRequest) {
     action: "FEE_PAYMENT_RECORDED",
     entityType: "fee_payment",
     entityId: payment.id,
-    newValues: { receiptNo, amountPaise: d.amountPaise, mode: d.mode },
+    newValues: { receiptNo, amountPaise: payAmountPaise, mode: payMode },
   });
 
-  return NextResponse.json({ payment });
+  return NextResponse.json({ demand, payment });
 }

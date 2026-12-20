@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { IndianRupee, Plus, Receipt, CreditCard, FileText } from "lucide-react";
+import { IndianRupee, Plus, Receipt, CreditCard, FileText, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +10,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatPaise, toPaise } from "@/lib/utils";
 
-interface StudentOpt { id: string; fullName: string; enrollmentNumber: string }
+interface Inst { id: string; name: string }
+interface Prog { id: string; name: string; instituteId: string }
+interface StudentOpt {
+  id: string;
+  fullName: string;
+  enrollmentNumber: string;
+  mobile: string;
+  instituteId: string;
+  programId: string;
+}
 interface Demand {
   id: string;
   studentId: string;
@@ -43,24 +52,37 @@ interface LedgerRow {
 }
 
 export default function FeesAdminPage() {
+  const [institutes, setInstitutes] = useState<Inst[]>([]);
+  const [programs, setPrograms] = useState<Prog[]>([]);
   const [students, setStudents] = useState<StudentOpt[]>([]);
   const [demands, setDemands] = useState<Demand[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
 
+  // Create Demand / Instant Installment Deposit
   const [studentId, setStudentId] = useState("");
   const [amountRupees, setAmountRupees] = useState("45000");
   const [waiverRupees, setWaiverRupees] = useState("0");
   const [scholarshipRupees, setScholarshipRupees] = useState("0");
   const [previousDuesRupees, setPreviousDuesRupees] = useState("0");
-  const [installmentsCount, setInstallmentsCount] = useState("2");
+  const [installmentsCount, setInstallmentsCount] = useState("1");
+  const [instantDepositRupees, setInstantDepositRupees] = useState("22500");
   const [payMode, setPayMode] = useState("UPI");
+  const [latestPayment, setLatestPayment] = useState<Payment | null>(null);
   const [customPayAmounts, setCustomPayAmounts] = useState<Record<string, string>>({});
+
+  // Search & Ledger Filters
+  const [filterInstId, setFilterInstId] = useState("");
+  const [filterProgId, setFilterProgId] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
 
   async function load() {
     const res = await fetch("/api/fees");
     if (!res.ok) return;
     const d = await res.json();
+    setInstitutes(d.institutes ?? []);
+    setPrograms(d.programs ?? []);
     setStudents(d.students ?? []);
     setDemands(d.demands ?? []);
     setPayments(d.payments ?? []);
@@ -73,7 +95,20 @@ export default function FeesAdminPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function createDemand(e: React.FormEvent) {
+  function handleInstallmentChange(val: string) {
+    setInstallmentsCount(val);
+    const net = Math.max(
+      0,
+      Number(amountRupees || 0) +
+        Number(previousDuesRupees || 0) -
+        Number(waiverRupees || 0) -
+        Number(scholarshipRupees || 0)
+    );
+    const count = Math.max(1, Number(val || 1));
+    setInstantDepositRupees(String(Math.round(net / count)));
+  }
+
+  async function createDemandOnly(e: React.FormEvent) {
     e.preventDefault();
     await fetch("/api/fees", {
       method: "POST",
@@ -92,12 +127,40 @@ export default function FeesAdminPage() {
     await load();
   }
 
+  async function depositInstantFee() {
+    if (!studentId || Number(instantDepositRupees) <= 0) {
+      alert("Select a student and enter a valid deposit amount.");
+      return;
+    }
+    const res = await fetch("/api/fees", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "CREATE_AND_PAY",
+        studentId,
+        semesterNumber: 1,
+        totalAmountPaise: toPaise(amountRupees),
+        waiverPaise: toPaise(waiverRupees),
+        scholarshipPaise: toPaise(scholarshipRupees),
+        previousDuesPaise: toPaise(previousDuesRupees),
+        installmentsCount: Number(installmentsCount || 1),
+        depositAmountPaise: toPaise(instantDepositRupees),
+        mode: payMode,
+      }),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      setLatestPayment(data.payment ?? null);
+      await load();
+    }
+  }
+
   async function recordPayment(demandId: string, defaultAmountPaise: number) {
     const customVal = customPayAmounts[demandId];
     const payPaise = customVal ? toPaise(customVal) : defaultAmountPaise;
     if (payPaise <= 0) return;
 
-    await fetch("/api/fees", {
+    const res = await fetch("/api/fees", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -107,90 +170,161 @@ export default function FeesAdminPage() {
         mode: payMode,
       }),
     });
-    await load();
+    if (res.ok) {
+      const data = await res.json();
+      setLatestPayment(data.payment ?? null);
+      await load();
+    }
   }
 
   const studentMap = new Map(students.map((s) => [s.id, s]));
 
+  // Filtered students & ledger
+  const filteredStudents = students.filter((s) => {
+    if (filterInstId && s.instituteId !== filterInstId) return false;
+    if (filterProgId && s.programId !== filterProgId) return false;
+    if (appliedSearch.trim()) {
+      const q = appliedSearch.trim().toLowerCase();
+      return (
+        s.fullName.toLowerCase().includes(q) ||
+        s.enrollmentNumber.toLowerCase().includes(q) ||
+        s.mobile.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
+  const filteredStudentIds = new Set(filteredStudents.map((s) => s.id));
+  const filteredLedger = ledger.filter((l) => filteredStudentIds.has(l.studentId));
+
+  const buildLedgerUrl = (scope: "STUDENT" | "COURSE" | "COLLEGE") => {
+    const params = new URLSearchParams();
+    if (filterInstId) params.set("instituteId", filterInstId);
+    if (scope === "COURSE" && filterProgId) params.set("programId", filterProgId);
+    if (scope === "STUDENT") {
+      if (filteredStudents.length === 1) {
+        params.set("studentId", filteredStudents[0].id);
+      } else if (appliedSearch.trim()) {
+        params.set("q", appliedSearch.trim());
+      } else if (studentId) {
+        params.set("studentId", studentId);
+      }
+    }
+    return `/api/fees/ledger?${params.toString()}`;
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Fee Management, Installments &amp; Fee Ledger</h1>
-          <p className="text-sm text-slate-500">
-            Manage net fees, installments, Dual-Copy A4 Receipts (Office + Student Copy), and real-time Fee Ledger.
-          </p>
-        </div>
-        {studentId && (
-          <a href={`/api/fees/ledger?studentId=${studentId}`}>
-            <Button variant="outline">
-              <FileText className="h-4 w-4" /> Download Selected Student Ledger PDF
-            </Button>
-          </a>
-        )}
+      <div>
+        <h1 className="text-2xl font-bold">Fee Management</h1>
+        <p className="text-sm text-slate-500">
+          Installment fee collection, real-time Dual-Copy A4 Receipts (Office + Student Copy), and College/Course/Student Fee Ledgers.
+        </p>
       </div>
 
+      {/* Instant Receipt Banner */}
+      {latestPayment && (
+        <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-sm">
+            <strong>Receipt Generated in Real-Time:</strong>{" "}
+            <code className="font-mono">{latestPayment.receiptNumber}</code> &bull;{" "}
+            {formatPaise(latestPayment.amountPaise)} ({latestPayment.mode})
+          </div>
+          <a href={`/api/fees/receipt/${latestPayment.id}`}>
+            <Button size="sm">
+              <Receipt className="h-4 w-4" /> Download Dual A4 Receipt (Office + Student Copy)
+            </Button>
+          </a>
+        </div>
+      )}
+
+      {/* Demand + Instant Installment Deposit */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Plus className="h-4 w-4" /> Generate Fee Demand (with Installments)
+            <Plus className="h-4 w-4" /> Fee Demand &amp; Instant Installment Deposit
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createDemand} className="grid sm:grid-cols-4 gap-3 items-end">
-            <div className="sm:col-span-2">
-              <Label>Student</Label>
-              <Select value={studentId} onChange={(e) => setStudentId(e.target.value)} className="mt-1">
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.fullName} ({s.enrollmentNumber})
-                  </option>
-                ))}
-              </Select>
+          <form onSubmit={createDemandOnly} className="space-y-4">
+            <div className="grid sm:grid-cols-4 gap-3 items-end">
+              <div className="sm:col-span-2">
+                <Label>Student</Label>
+                <Select value={studentId} onChange={(e) => setStudentId(e.target.value)} className="mt-1">
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.fullName} ({s.enrollmentNumber} • {s.mobile})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <Label>Course Fee (₹)</Label>
+                <Input type="number" value={amountRupees} onChange={(e) => setAmountRupees(e.target.value)} required className="mt-1" />
+              </div>
+              <div>
+                <Label>Previous Dues (₹)</Label>
+                <Input type="number" value={previousDuesRupees} onChange={(e) => setPreviousDuesRupees(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label>Waiver (₹)</Label>
+                <Input type="number" value={waiverRupees} onChange={(e) => setWaiverRupees(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label>Scholarship (₹)</Label>
+                <Input type="number" value={scholarshipRupees} onChange={(e) => setScholarshipRupees(e.target.value)} className="mt-1" />
+              </div>
+              <div>
+                <Label>Installments</Label>
+                <Select
+                  value={installmentsCount}
+                  onChange={(e) => handleInstallmentChange(e.target.value)}
+                  className="mt-1"
+                >
+                  <option value="1">1 Installment (Full)</option>
+                  <option value="2">2 Installments</option>
+                  <option value="3">3 Installments</option>
+                  <option value="4">4 Installments</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Payment Mode</Label>
+                <Select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="mt-1">
+                  <option value="UPI">UPI</option>
+                  <option value="RAZORPAY">Razorpay</option>
+                  <option value="NEFT">NEFT</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CHEQUE">Cheque</option>
+                  <option value="DD">DD</option>
+                </Select>
+              </div>
             </div>
-            <div>
-              <Label>Course Fee (₹)</Label>
-              <Input type="number" value={amountRupees} onChange={(e) => setAmountRupees(e.target.value)} required className="mt-1" />
-            </div>
-            <div>
-              <Label>Previous Dues (₹)</Label>
-              <Input type="number" value={previousDuesRupees} onChange={(e) => setPreviousDuesRupees(e.target.value)} className="mt-1" />
-            </div>
-            <div>
-              <Label>Waiver (₹)</Label>
-              <Input type="number" value={waiverRupees} onChange={(e) => setWaiverRupees(e.target.value)} className="mt-1" />
-            </div>
-            <div>
-              <Label>Scholarship (₹)</Label>
-              <Input type="number" value={scholarshipRupees} onChange={(e) => setScholarshipRupees(e.target.value)} className="mt-1" />
-            </div>
-            <div>
-              <Label>Installments</Label>
-              <Select value={installmentsCount} onChange={(e) => setInstallmentsCount(e.target.value)} className="mt-1">
-                <option value="1">1 (Full)</option>
-                <option value="2">2 Installments</option>
-                <option value="3">3 Installments</option>
-                <option value="4">4 Installments</option>
-              </Select>
-            </div>
-            <div>
-              <Label>Default Pay Mode</Label>
-              <Select value={payMode} onChange={(e) => setPayMode(e.target.value)} className="mt-1">
-                <option value="UPI">UPI</option>
-                <option value="RAZORPAY">Razorpay</option>
-                <option value="NEFT">NEFT</option>
-                <option value="CASH">Cash</option>
-              </Select>
-            </div>
-            <div className="sm:col-span-4">
-              <Button type="submit">
-                <IndianRupee className="h-4 w-4" /> Create Demand &amp; Ledger Entry
+
+            {/* Always visible right below Installment selection */}
+            <div className="p-4 rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50/50 dark:bg-blue-950/20 flex flex-wrap items-end justify-between gap-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <Label className="text-xs font-semibold">Deposit Fee Amount Now (₹)</Label>
+                  <Input
+                    type="number"
+                    value={instantDepositRupees}
+                    onChange={(e) => setInstantDepositRupees(e.target.value)}
+                    className="mt-1 w-44 bg-white dark:bg-slate-900"
+                  />
+                </div>
+                <Button type="button" onClick={depositInstantFee}>
+                  <CreditCard className="h-4 w-4" /> Deposit Fee &amp; Generate Receipt
+                </Button>
+              </div>
+              <Button type="submit" variant="outline">
+                <IndianRupee className="h-4 w-4" /> Create Demand Only
               </Button>
             </div>
           </form>
         </CardContent>
       </Card>
 
+      {/* Demands & Receipts */}
       <div className="grid lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader><CardTitle className="text-base">Fee Demands &amp; Installments ({demands.length})</CardTitle></CardHeader>
@@ -202,7 +336,7 @@ export default function FeesAdminPage() {
                   <th className="py-2 pr-2">Net Fee</th>
                   <th className="py-2 pr-2">Paid / Bal</th>
                   <th className="py-2 pr-2">Status</th>
-                  <th className="py-2">Deposit Installment</th>
+                  <th className="py-2">Deposit</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -288,36 +422,122 @@ export default function FeesAdminPage() {
         </Card>
       </div>
 
-      {/* Real-Time Fee Ledger */}
+      {/* Search & Filtered Fee Ledger */}
       <Card>
-        <CardHeader><CardTitle className="text-base">Real-Time Student Fee Ledger ({ledger.length})</CardTitle></CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead className="border-b text-slate-500">
-              <tr>
-                <th className="py-2 pr-3">Student</th>
-                <th className="py-2 pr-3">Type</th>
-                <th className="py-2 pr-3">Debit (Payable)</th>
-                <th className="py-2 pr-3">Credit (Paid)</th>
-                <th className="py-2 pr-3">Balance</th>
-                <th className="py-2">Narration</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              {ledger.map((l) => (
-                <tr key={l.id}>
-                  <td className="py-2 pr-3 font-medium">
-                    {studentMap.get(l.studentId)?.fullName ?? "Student"}
-                  </td>
-                  <td className="py-2 pr-3 font-mono">{l.entryType}</td>
-                  <td className="py-2 pr-3">{formatPaise(l.debitPaise)}</td>
-                  <td className="py-2 pr-3 text-emerald-600">{formatPaise(l.creditPaise)}</td>
-                  <td className="py-2 pr-3 font-semibold">{formatPaise(l.runningBalancePaise)}</td>
-                  <td className="py-2 text-slate-500">{l.narration}</td>
+        <CardHeader>
+          <CardTitle className="text-base">Search &amp; Download Fee Ledger ({filteredLedger.length} entries)</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <Label className="text-xs">College / Institute</Label>
+              <Select value={filterInstId} onChange={(e) => setFilterInstId(e.target.value)} className="mt-1">
+                <option value="">All Colleges</option>
+                {institutes.map((i) => (
+                  <option key={i.id} value={i.id}>{i.name}</option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Course / Program</Label>
+              <Select value={filterProgId} onChange={(e) => setFilterProgId(e.target.value)} className="mt-1">
+                <option value="">All Courses</option>
+                {programs
+                  .filter((p) => !filterInstId || p.instituteId === filterInstId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Enrollment No. / Student Name / Mobile</Label>
+              <Input
+                placeholder="Search name, enrollment, mobile..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="mt-1"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" onClick={() => setAppliedSearch(searchInput)}>
+                <Search className="h-4 w-4" /> Search
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setFilterInstId("");
+                  setFilterProgId("");
+                  setSearchInput("");
+                  setAppliedSearch("");
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <a href={buildLedgerUrl("STUDENT")}>
+              <Button size="sm" variant="outline">
+                <FileText className="h-3.5 w-3.5" /> Download Student Ledger PDF
+              </Button>
+            </a>
+            {filterProgId && (
+              <a href={buildLedgerUrl("COURSE")}>
+                <Button size="sm" variant="outline">
+                  <FileText className="h-3.5 w-3.5" /> Download Course-wise Ledger PDF
+                </Button>
+              </a>
+            )}
+            <a href={buildLedgerUrl("COLLEGE")}>
+              <Button size="sm">
+                <FileText className="h-3.5 w-3.5" /> Download Full College Fee Ledger PDF
+              </Button>
+            </a>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="border-b text-slate-500">
+                <tr>
+                  <th className="py-2 pr-3">Student (Enroll / Mobile)</th>
+                  <th className="py-2 pr-3">Type</th>
+                  <th className="py-2 pr-3">Debit (Payable)</th>
+                  <th className="py-2 pr-3">Credit (Paid)</th>
+                  <th className="py-2 pr-3">Balance</th>
+                  <th className="py-2">Narration</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y">
+                {filteredLedger.map((l) => {
+                  const st = studentMap.get(l.studentId);
+                  return (
+                    <tr key={l.id}>
+                      <td className="py-2 pr-3 font-medium">
+                        {st?.fullName ?? "Student"}
+                        <div className="text-slate-400 font-mono">
+                          {st?.enrollmentNumber} &bull; {st?.mobile}
+                        </div>
+                      </td>
+                      <td className="py-2 pr-3 font-mono">{l.entryType}</td>
+                      <td className="py-2 pr-3">{formatPaise(l.debitPaise)}</td>
+                      <td className="py-2 pr-3 text-emerald-600">{formatPaise(l.creditPaise)}</td>
+                      <td className="py-2 pr-3 font-semibold">{formatPaise(l.runningBalancePaise)}</td>
+                      <td className="py-2 text-slate-500">{l.narration}</td>
+                    </tr>
+                  );
+                })}
+                {filteredLedger.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-slate-500">
+                      No matching fee ledger entries found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </CardContent>
       </Card>
     </div>
