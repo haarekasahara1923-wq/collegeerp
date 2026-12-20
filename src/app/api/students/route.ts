@@ -26,7 +26,12 @@ export async function GET() {
       .from(institutes)
       .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
     db
-      .select({ id: programs.id, name: programs.name, code: programs.code })
+      .select({
+        id: programs.id,
+        name: programs.name,
+        code: programs.code,
+        instituteId: programs.instituteId,
+      })
       .from(programs)
       .where(and(eq(programs.tenantId, ctx.tenantId), isNull(programs.deletedAt))),
   ]);

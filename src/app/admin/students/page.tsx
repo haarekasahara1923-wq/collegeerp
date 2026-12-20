@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { UserPlus, FileText, Download, Edit, Ban, CheckCircle, Trash2 } from "lucide-react";
+import { UserPlus, FileText, Download, Edit, Ban, CheckCircle, Trash2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 
 interface StudentRow {
   id: string;
+  instituteId: string;
+  programId: string;
   enrollmentNumber: string;
   fullName: string;
   fatherName: string | null;
@@ -35,7 +37,7 @@ interface StudentRow {
 }
 
 interface Inst { id: string; name: string; shortName: string }
-interface Prog { id: string; name: string; code: string }
+interface Prog { id: string; name: string; code: string; instituteId?: string }
 
 export default function StudentsSisPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
@@ -52,6 +54,13 @@ export default function StudentsSisPage() {
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [editDocs, setEditDocs] = useState<Record<string, { name: string; mimeType: string; dataUrl: string }>>({});
+
+  // Search & Filter State (matching Fee Management)
+  const [filterInstId, setFilterInstId] = useState("");
+  const [filterProgId, setFilterProgId] = useState("");
+  const [filterCategory, setFilterCategory] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
 
   async function load() {
     const res = await fetch("/api/students");
@@ -225,9 +234,138 @@ export default function StudentsSisPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Enrolled Students ({students.length})</CardTitle>
+          <CardTitle>
+            Enrolled Students ({
+              students.filter((s) => {
+                if (filterInstId && s.instituteId !== filterInstId) return false;
+                if (filterProgId && s.programId !== filterProgId) return false;
+                const cat = (s.category || "GENERAL").toUpperCase();
+                if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
+                if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
+                if (appliedSearch.trim()) {
+                  const q = appliedSearch.trim().toLowerCase();
+                  return (
+                    s.fullName.toLowerCase().includes(q) ||
+                    s.enrollmentNumber.toLowerCase().includes(q) ||
+                    s.mobile.toLowerCase().includes(q)
+                  );
+                }
+                return true;
+              }).length
+            })
+          </CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent className="space-y-4">
+          {/* Search & Filter Bar */}
+          <div className="grid sm:grid-cols-5 gap-3 items-end">
+            <div>
+              <Label className="text-xs">College / Institute</Label>
+              <Select
+                value={filterInstId}
+                onChange={(e) => {
+                  setFilterInstId(e.target.value);
+                  setFilterProgId("");
+                }}
+                className="mt-1"
+              >
+                <option value="">All Colleges</option>
+                {institutes.map((i) => (
+                  <option key={i.id} value={i.id}>{i.name}</option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Course / Program</Label>
+              <Select value={filterProgId} onChange={(e) => setFilterProgId(e.target.value)} className="mt-1">
+                <option value="">All Courses</option>
+                {programs
+                  .filter((p) => !filterInstId || !p.instituteId || p.instituteId === filterInstId)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Caste / Category</Label>
+              <Select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value)} className="mt-1">
+                <option value="">All Categories</option>
+                <option value="SC_ST">SC / ST (Combined)</option>
+                <option value="SC">SC</option>
+                <option value="ST">ST</option>
+                <option value="OBC">OBC</option>
+                <option value="GENERAL">General</option>
+                <option value="EWS">EWS</option>
+              </Select>
+            </div>
+            <div>
+              <Label className="text-xs">Enrollment No. / Name / Mobile</Label>
+              <Input
+                placeholder="Search name, enroll, mobile..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    setAppliedSearch(searchInput);
+                  }
+                }}
+                className="mt-1"
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" onClick={() => setAppliedSearch(searchInput)}>
+                <Search className="h-4 w-4" /> Search
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setFilterInstId("");
+                  setFilterProgId("");
+                  setFilterCategory("");
+                  setSearchInput("");
+                  setAppliedSearch("");
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 text-xs">
+            {(() => {
+              const base = students.filter((s) => {
+                if (filterInstId && s.instituteId !== filterInstId) return false;
+                if (filterProgId && s.programId !== filterProgId) return false;
+                return true;
+              });
+              const scSt = base.filter((s) => {
+                const c = (s.category || "").toUpperCase();
+                return c === "SC" || c === "ST";
+              }).length;
+              const obc = base.filter((s) => (s.category || "").toUpperCase() === "OBC").length;
+              const gen = base.filter((s) => (s.category || "GENERAL").toUpperCase() === "GENERAL").length;
+              const ews = base.filter((s) => (s.category || "").toUpperCase() === "EWS").length;
+              return (
+                <>
+                  <button type="button" onClick={() => setFilterCategory("SC_ST")}>
+                    <Badge variant="default">SC / ST: {scSt}</Badge>
+                  </button>
+                  <button type="button" onClick={() => setFilterCategory("OBC")}>
+                    <Badge variant="warning">OBC: {obc}</Badge>
+                  </button>
+                  <button type="button" onClick={() => setFilterCategory("GENERAL")}>
+                    <Badge variant="secondary">General: {gen}</Badge>
+                  </button>
+                  <button type="button" onClick={() => setFilterCategory("EWS")}>
+                    <Badge variant="secondary">EWS: {ews}</Badge>
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+
+          <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="border-b text-slate-500">
               <tr>
@@ -242,7 +380,24 @@ export default function StudentsSisPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {students.map((s) => (
+              {students
+                .filter((s) => {
+                  if (filterInstId && s.instituteId !== filterInstId) return false;
+                  if (filterProgId && s.programId !== filterProgId) return false;
+                  const cat = (s.category || "GENERAL").toUpperCase();
+                  if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
+                  if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
+                  if (appliedSearch.trim()) {
+                    const q = appliedSearch.trim().toLowerCase();
+                    return (
+                      s.fullName.toLowerCase().includes(q) ||
+                      s.enrollmentNumber.toLowerCase().includes(q) ||
+                      s.mobile.toLowerCase().includes(q)
+                    );
+                  }
+                  return true;
+                })
+                .map((s) => (
                 <tr key={s.id}>
                   <td className="py-2.5 pr-3 font-mono">
                     {s.enrollmentNumber}
@@ -311,15 +466,31 @@ export default function StudentsSisPage() {
                   </td>
                 </tr>
               ))}
-              {students.length === 0 && (
+              {students.filter((s) => {
+                if (filterInstId && s.instituteId !== filterInstId) return false;
+                if (filterProgId && s.programId !== filterProgId) return false;
+                const cat = (s.category || "GENERAL").toUpperCase();
+                if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
+                if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
+                if (appliedSearch.trim()) {
+                  const q = appliedSearch.trim().toLowerCase();
+                  return (
+                    s.fullName.toLowerCase().includes(q) ||
+                    s.enrollmentNumber.toLowerCase().includes(q) ||
+                    s.mobile.toLowerCase().includes(q)
+                  );
+                }
+                return true;
+              }).length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-slate-500">
-                    No students enrolled yet.
+                    No matching student records found.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+          </div>
         </CardContent>
       </Card>
 
