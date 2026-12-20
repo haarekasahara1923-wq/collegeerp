@@ -129,6 +129,8 @@ export default function AdmissionsPage() {
     "Caste Certificate",
     "Bank Passbook 1st Page",
     "Photo",
+    "TC (Transfer Certificate)",
+    "Migration Certificate",
   ];
 
   const matchingConsultants = consultants.filter((c) => {

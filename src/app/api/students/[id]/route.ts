@@ -28,6 +28,16 @@ const patchStudentSchema = z.object({
   ifscCode: z.string().optional(),
   currentSemester: z.number().int().min(1).max(12).optional(),
   enrollmentNumber: z.string().optional(),
+  documentsJson: z
+    .record(
+      z.string(),
+      z.object({
+        name: z.string(),
+        mimeType: z.string(),
+        dataUrl: z.string(),
+      })
+    )
+    .optional(),
 });
 
 export async function PATCH(
@@ -122,6 +132,17 @@ export async function PATCH(
       ...(d.ifscCode !== undefined ? { ifscCode: d.ifscCode.toUpperCase() || null } : {}),
       ...(d.currentSemester ? { currentSemester: d.currentSemester } : {}),
       ...(d.enrollmentNumber ? { enrollmentNumber: d.enrollmentNumber } : {}),
+      ...(d.documentsJson
+        ? {
+            documentsJson: {
+              ...((existing.documentsJson ?? {}) as Record<
+                string,
+                { name: string; mimeType: string; dataUrl: string }
+              >),
+              ...d.documentsJson,
+            },
+          }
+        : {}),
       updatedAt: new Date(),
     })
     .where(eq(students.id, existing.id))

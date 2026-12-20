@@ -28,6 +28,7 @@ interface StudentRow {
   bankName: string | null;
   bankAccountNo: string | null;
   ifscCode: string | null;
+  documentsJson: Record<string, { name: string; mimeType: string; dataUrl: string }> | null;
   currentSemester: number;
   isBlocked: boolean;
   lifecycleStatus: string;
@@ -50,6 +51,7 @@ export default function StudentsSisPage() {
 
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
+  const [editDocs, setEditDocs] = useState<Record<string, { name: string; mimeType: string; dataUrl: string }>>({});
 
   async function load() {
     const res = await fetch("/api/students");
@@ -93,6 +95,7 @@ export default function StudentsSisPage() {
 
   function openEdit(s: StudentRow) {
     setEditing(s);
+    setEditDocs({});
     setEditForm({
       enrollmentNumber: s.enrollmentNumber,
       fullName: s.fullName,
@@ -114,6 +117,19 @@ export default function StudentsSisPage() {
     });
   }
 
+  function handleEditDocUpload(docKey: string, file: File | null) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : "";
+      setEditDocs((prev) => ({
+        ...prev,
+        [docKey]: { name: file.name, mimeType: file.type || "application/octet-stream", dataUrl },
+      }));
+    };
+    reader.readAsDataURL(file);
+  }
+
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editing) return;
@@ -124,6 +140,7 @@ export default function StudentsSisPage() {
         action: "UPDATE",
         ...editForm,
         currentSemester: Number(editForm.currentSemester || 1),
+        ...(Object.keys(editDocs).length > 0 ? { documentsJson: editDocs } : {}),
       }),
     });
     setEditing(null);
@@ -219,6 +236,7 @@ export default function StudentsSisPage() {
                 <th className="py-2 pr-3">Contact &amp; Address</th>
                 <th className="py-2 pr-3">IDs (Aadhaar/PAN/Samagra/APAAR)</th>
                 <th className="py-2 pr-3">Bank Details</th>
+                <th className="py-2 pr-3">TC &amp; Migration</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2">Actions</th>
               </tr>
@@ -249,6 +267,18 @@ export default function StudentsSisPage() {
                     <div>{s.bankName || "—"}</div>
                     <div className="font-mono">{s.bankAccountNo || "—"}</div>
                     <div className="font-mono text-slate-400">{s.ifscCode || ""}</div>
+                  </td>
+                  <td className="py-2.5 pr-3 space-y-1">
+                    <div>
+                      <Badge variant={s.documentsJson?.["TC (Transfer Certificate)"] ? "success" : "danger"}>
+                        TC: {s.documentsJson?.["TC (Transfer Certificate)"] ? "Uploaded" : "Pending"}
+                      </Badge>
+                    </div>
+                    <div>
+                      <Badge variant={s.documentsJson?.["Migration Certificate"] ? "success" : "danger"}>
+                        Migration: {s.documentsJson?.["Migration Certificate"] ? "Uploaded" : "Pending"}
+                      </Badge>
+                    </div>
                   </td>
                   <td className="py-2.5 pr-3">
                     <Badge variant={s.isBlocked ? "danger" : "success"}>
@@ -283,7 +313,7 @@ export default function StudentsSisPage() {
               ))}
               {students.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-slate-500">
+                  <td colSpan={8} className="py-6 text-center text-slate-500">
                     No students enrolled yet.
                   </td>
                 </tr>
@@ -333,6 +363,24 @@ export default function StudentsSisPage() {
                     />
                   </div>
                 ))}
+                <div>
+                  <Label className="text-xs">Upload TC (Transfer Certificate)</Label>
+                  <Input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    onChange={(e) => handleEditDocUpload("TC (Transfer Certificate)", e.target.files?.[0] ?? null)}
+                    className="mt-1 text-xs"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Upload Migration Certificate</Label>
+                  <Input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                    onChange={(e) => handleEditDocUpload("Migration Certificate", e.target.files?.[0] ?? null)}
+                    className="mt-1 text-xs"
+                  />
+                </div>
                 <div className="sm:col-span-3 flex justify-end gap-2 pt-3">
                   <Button type="button" variant="outline" onClick={() => setEditing(null)}>
                     Cancel
