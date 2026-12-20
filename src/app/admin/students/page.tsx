@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { UserPlus, FileText, Download, Edit, Ban, CheckCircle, Trash2, Search } from "lucide-react";
+import { FileText, Download, Edit, Ban, CheckCircle, Trash2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,13 +43,6 @@ export default function StudentsSisPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [institutes, setInstitutes] = useState<Inst[]>([]);
   const [programs, setPrograms] = useState<Prog[]>([]);
-  const [instituteId, setInstituteId] = useState("");
-  const [programId, setProgramId] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [mobile, setMobile] = useState("");
-  const [email, setEmail] = useState("");
-  const [abcId, setAbcId] = useState("");
-  const [category, setCategory] = useState("GENERAL");
 
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
@@ -69,38 +62,11 @@ export default function StudentsSisPage() {
     setStudents(d.students ?? []);
     setInstitutes(d.institutes ?? []);
     setPrograms(d.programs ?? []);
-    if (!instituteId && d.institutes?.[0]) setInstituteId(d.institutes[0].id);
-    if (!programId && d.programs?.[0]) setProgramId(d.programs[0].id);
   }
 
   useEffect(() => {
     load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  async function handleAddStudent(e: React.FormEvent) {
-    e.preventDefault();
-    const res = await fetch("/api/students", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        instituteId,
-        programId,
-        fullName,
-        mobile,
-        email,
-        abcId,
-        category,
-      }),
-    });
-    if (res.ok) {
-      setFullName("");
-      setMobile("");
-      setEmail("");
-      setAbcId("");
-      await load();
-    }
-  }
 
   function openEdit(s: StudentRow) {
     setEditing(s);
@@ -176,61 +142,9 @@ export default function StudentsSisPage() {
       <div>
         <h1 className="text-2xl font-bold">Student Information System (SIS 360°)</h1>
         <p className="text-sm text-slate-500">
-          Complete student directory with Edit, Block/Unblock, Delete, and QR-verified Certificates.
+          Complete student directory with Search/Filters, Edit, Block/Unblock, Delete, and QR-verified Certificates.
         </p>
       </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <UserPlus className="h-4 w-4" /> Quick Enroll Student
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleAddStudent} className="grid sm:grid-cols-3 gap-4">
-            <div>
-              <Label>Institute</Label>
-              <Select value={instituteId} onChange={(e) => setInstituteId(e.target.value)} className="mt-1">
-                {institutes.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </Select>
-            </div>
-            <div>
-              <Label>Program</Label>
-              <Select value={programId} onChange={(e) => setProgramId(e.target.value)} className="mt-1">
-                {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </Select>
-            </div>
-            <div>
-              <Label>Full Name</Label>
-              <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required className="mt-1" />
-            </div>
-            <div>
-              <Label>10-digit Mobile</Label>
-              <Input value={mobile} onChange={(e) => setMobile(e.target.value)} required className="mt-1" />
-            </div>
-            <div>
-              <Label>Email (Optional)</Label>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1" />
-            </div>
-            <div>
-              <Label>ABC / APAAR ID &amp; Category</Label>
-              <div className="flex gap-2 mt-1">
-                <Input placeholder="ABC ID" value={abcId} onChange={(e) => setAbcId(e.target.value)} />
-                <Select value={category} onChange={(e) => setCategory(e.target.value)} className="w-32">
-                  <option value="GENERAL">GEN</option>
-                  <option value="OBC">OBC</option>
-                  <option value="SC">SC</option>
-                  <option value="ST">ST</option>
-                  <option value="EWS">EWS</option>
-                </Select>
-              </div>
-            </div>
-            <div className="sm:col-span-3">
-              <Button type="submit">Add Student</Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
 
       <Card>
         <CardHeader>
