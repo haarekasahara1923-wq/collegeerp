@@ -91,6 +91,7 @@ export default function AdmissionsPage() {
   const [scholarshipRupees, setScholarshipRupees] = useState("0");
   const [previousDuesRupees, setPreviousDuesRupees] = useState("0");
 
+  const [showForm, setShowForm] = useState(false);
   const [lastSubmittedAppId, setLastSubmittedAppId] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState("");
 
@@ -263,6 +264,37 @@ export default function AdmissionsPage() {
     await load();
   }
 
+  function openNewForm() {
+    setAttributionType("DIRECT");
+    setConsultantQuery("");
+    setSelectedConsultantId("");
+    setNewConsultantPhone("");
+    setEnrollmentNumber("");
+    setFullName("");
+    setFatherName("");
+    setMotherName("");
+    setDob("");
+    setAddress("");
+    setPhone("");
+    setWhatsappNo("");
+    setEmail("");
+    setMeritPct("85");
+    setCategory("GENERAL");
+    setAadhaarNumber("");
+    setPanNumber("");
+    setSamagraId("");
+    setAparId("");
+    setBankName("");
+    setBankAccountNo("");
+    setIfscCode("");
+    setDocumentsJson({});
+    setShowDocs(false);
+    setWaiverRupees("0");
+    setScholarshipRupees("0");
+    setPreviousDuesRupees("0");
+    setShowForm(true);
+  }
+
   async function convertToStudent(applicationId: string) {
     await fetch("/api/admissions", {
       method: "POST",
@@ -281,9 +313,14 @@ export default function AdmissionsPage() {
             Complete student admission form with Direct/Consultant attribution, document uploads, fee calculation &amp; PDF/DOCX export.
           </p>
         </div>
-        <Button onClick={runMeritList}>
-          <Award className="h-4 w-4" /> Generate Merit List
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={openNewForm}>
+            <UserPlus className="h-4 w-4" /> Add Student
+          </Button>
+          <Button variant="outline" onClick={runMeritList}>
+            <Award className="h-4 w-4" /> Generate Merit List
+          </Button>
+        </div>
       </div>
 
       {noticeMsg && lastSubmittedAppId && (
@@ -304,11 +341,15 @@ export default function AdmissionsPage() {
         </div>
       )}
 
+      {showForm && (
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle className="flex items-center gap-2 text-base">
             <UserPlus className="h-4 w-4" /> New Student Application Form
           </CardTitle>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setShowForm(false)}>
+            Close Form
+          </Button>
         </CardHeader>
         <CardContent>
           <form onSubmit={createApplication} className="space-y-6">
@@ -585,6 +626,7 @@ export default function AdmissionsPage() {
           </form>
         </CardContent>
       </Card>
+      )}
 
       <Card>
         <CardHeader>
