@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import QRCode from "qrcode";
-import { Copy, RefreshCw, CheckCircle2, Share2, ShieldCheck } from "lucide-react";
+import { Copy, RefreshCw, CheckCircle2, Share2, ShieldCheck, Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,15 @@ export default function AdminDashboardPage() {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [qrUrl, setQrUrl] = useState("");
   const [copied, setCopied] = useState(false);
+  const [alerts, setAlerts] = useState<Array<{ id: string; title: string; body: string }>>([]);
+
+  async function loadAlerts() {
+    const res = await fetch("/api/communications");
+    if (res.ok) {
+      const d = await res.json();
+      setAlerts((d.notifications ?? []).slice(0, 5));
+    }
+  }
 
   async function load() {
     const res = await fetch("/api/admin/overview");
@@ -48,6 +57,9 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     load();
+    loadAlerts();
+    const timer = setInterval(loadAlerts, 15000);
+    return () => clearInterval(timer);
   }, []);
 
   async function toggleFlag(field: keyof TenantData, value: boolean) {
@@ -253,6 +265,31 @@ export default function AdminDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Real-Time Super Admin Alerts (e.g. New Consultant Registrations) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Bell className="h-4 w-4 text-blue-600" /> Real-Time Notifications &amp; Approvals Feed
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2 text-xs">
+          {alerts.map((a) => (
+            <div key={a.id} className="p-2.5 rounded border flex justify-between items-center">
+              <div>
+                <div className="font-semibold">{a.title}</div>
+                <div className="text-slate-500">{a.body}</div>
+              </div>
+              <Link href="/admin/consultants">
+                <Button size="sm" variant="outline">Review</Button>
+              </Link>
+            </div>
+          ))}
+          {alerts.length === 0 && (
+            <p className="text-slate-500">No new notifications.</p>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   commissionPlans,
   feeDemands,
   feeHeads,
+  feeLedgerEntries,
   feePayments,
   students,
 } from "@/db/schema";
@@ -23,7 +24,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [heads, demands, payments, studentList] = await Promise.all([
+  const [heads, demands, payments, ledger, studentList] = await Promise.all([
     db
       .select()
       .from(feeHeads)
@@ -39,6 +40,12 @@ export async function GET() {
       .where(and(eq(feePayments.tenantId, ctx.tenantId), isNull(feePayments.deletedAt)))
       .orderBy(desc(feePayments.createdAt)),
     db
+      .select()
+      .from(feeLedgerEntries)
+      .where(and(eq(feeLedgerEntries.tenantId, ctx.tenantId), isNull(feeLedgerEntries.deletedAt)))
+      .orderBy(desc(feeLedgerEntries.createdAt))
+      .limit(100),
+    db
       .select({
         id: students.id,
         fullName: students.fullName,
@@ -53,6 +60,7 @@ export async function GET() {
     feeHeads: heads,
     demands,
     payments,
+    ledger,
     students: studentList,
   });
 }
@@ -70,7 +78,10 @@ const postSchema = z.discriminatedUnion("action", [
     studentId: z.string().uuid(),
     semesterNumber: z.number().int().min(1).max(12).default(1),
     totalAmountPaise: z.number().int().min(100),
-    concessionPaise: z.number().int().min(0).default(0),
+    waiverPaise: z.number().int().min(0).default(0),
+    scholarshipPaise: z.number().int().min(0).default(0),
+    previousDuesPaise: z.number().int().min(0).default(0),
+    installmentsCount: z.number().int().min(1).max(12).default(1),
   }),
   z.object({
     action: z.literal("RECORD_PAYMENT"),
@@ -80,6 +91,16 @@ const postSchema = z.discriminatedUnion("action", [
     razorpayPaymentId: z.string().optional(),
   }),
 ]);
+
+async function getLatestStudentFeeBalance(tenantId: string, studentId: string): Promise<number> {
+  const [latest] = await db
+    .select({ runningBalancePaise: feeLedgerEntries.runningBalancePaise })
+    .from(feeLedgerEntries)
+    .where(and(eq(feeLedgerEntries.tenantId, tenantId), eq(feeLedgerEntries.studentId, studentId)))
+    .orderBy(desc(feeLedgerEntries.createdAt))
+    .limit(1);
+  return latest?.runningBalancePaise ?? 0;
+}
 
 export async function POST(req: NextRequest) {
   let ctx;
@@ -123,6 +144,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     }
 
+    const grossPaise = d.totalAmountPaise + d.previousDuesPaise;
+    const concessionPaise = d.waiverPaise + d.scholarshipPaise;
+    const netPayablePaise = Math.max(0, grossPaise - concessionPaise);
+
     const [demand] = await db
       .insert(feeDemands)
       .values({
@@ -130,13 +155,30 @@ export async function POST(req: NextRequest) {
         instituteId: student.instituteId,
         studentId: student.id,
         semesterNumber: d.semesterNumber,
-        totalAmountPaise: d.totalAmountPaise,
-        concessionPaise: d.concessionPaise,
+        totalAmountPaise: grossPaise,
+        waiverPaise: d.waiverPaise,
+        scholarshipPaise: d.scholarshipPaise,
+        previousDuesPaise: d.previousDuesPaise,
+        concessionPaise,
+        installmentsCount: d.installmentsCount,
         dueDate: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000),
-        status: "PENDING",
+        status: netPayablePaise === 0 ? "PAID" : "PENDING",
         createdBy: ctx.userId,
       })
       .returning();
+
+    const prevBal = await getLatestStudentFeeBalance(ctx.tenantId, student.id);
+    await db.insert(feeLedgerEntries).values({
+      tenantId: ctx.tenantId,
+      studentId: student.id,
+      demandId: demand.id,
+      entryType: "DEMAND",
+      debitPaise: netPayablePaise,
+      creditPaise: 0,
+      runningBalancePaise: prevBal + netPayablePaise,
+      narration: `Fee Demand (Sem ${d.semesterNumber}, ${d.installmentsCount} Installment(s))`,
+      createdBy: ctx.userId,
+    });
 
     return NextResponse.json({ demand });
   }
@@ -180,6 +222,22 @@ export async function POST(req: NextRequest) {
     .update(feeDemands)
     .set({ paidAmountPaise: newPaid, status: newStatus, updatedAt: new Date() })
     .where(eq(feeDemands.id, demand.id));
+
+  // Append Fee Ledger entry
+  const prevBal = await getLatestStudentFeeBalance(ctx.tenantId, demand.studentId);
+  await db.insert(feeLedgerEntries).values({
+    tenantId: ctx.tenantId,
+    studentId: demand.studentId,
+    demandId: demand.id,
+    paymentId: payment.id,
+    entryType: "PAYMENT",
+    debitPaise: 0,
+    creditPaise: d.amountPaise,
+    runningBalancePaise: Math.max(0, prevBal - d.amountPaise),
+    receiptNumber: receiptNo,
+    narration: `Fee Deposited via ${d.mode} (${receiptNo})`,
+    createdBy: ctx.userId,
+  });
 
   // Auto-post balanced Receipt Voucher to GL
   const coa = await ensureDefaultAccounts(ctx.tenantId);
@@ -242,7 +300,7 @@ export async function POST(req: NextRequest) {
         .orderBy(desc(commissionLedgerEntries.createdAt))
         .limit(1);
 
-      const prevBal = latestLedger?.runningBalancePaise ?? 0;
+      const prevCommBal = latestLedger?.runningBalancePaise ?? 0;
 
       if (calc.grossCommissionPaise > 0) {
         await db.insert(commissionLedgerEntries).values({
@@ -252,7 +310,7 @@ export async function POST(req: NextRequest) {
           planId: plan.id,
           entryType: "ACCRUAL",
           amountPaise: calc.grossCommissionPaise,
-          runningBalancePaise: prevBal + calc.grossCommissionPaise,
+          runningBalancePaise: prevCommBal + calc.grossCommissionPaise,
           status: calc.status,
           narration: `Auto-accrual on first installment (${receiptNo}) for ${student.fullName}`,
           createdBy: ctx.userId,

@@ -113,6 +113,7 @@ const createSchema = z.discriminatedUnion("entity", [
     durationYears: z.number().int().min(1).max(6),
     totalSemesters: z.number().int().min(1).max(12),
     minCreditsRequired: z.number().int().min(10).max(300),
+    standardFeePaise: z.number().int().min(0).default(0),
     nepMultipleExit: z.boolean().default(true),
   }),
   z.object({
@@ -205,6 +206,7 @@ export async function POST(req: NextRequest) {
         durationYears: d.durationYears,
         totalSemesters: d.totalSemesters,
         minCreditsRequired: d.minCreditsRequired,
+        standardFeePaise: d.standardFeePaise,
         nepMultipleExit: d.nepMultipleExit,
         createdBy: ctx.userId,
       })

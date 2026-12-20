@@ -73,8 +73,12 @@ export const feeDemands = pgTable(
     studentId: uuid("student_id").references(() => students.id).notNull(),
     semesterNumber: integer("semester_number").notNull().default(1),
     totalAmountPaise: bigint("total_amount_paise", { mode: "number" }).notNull(),
+    waiverPaise: bigint("waiver_paise", { mode: "number" }).notNull().default(0),
+    scholarshipPaise: bigint("scholarship_paise", { mode: "number" }).notNull().default(0),
+    previousDuesPaise: bigint("previous_dues_paise", { mode: "number" }).notNull().default(0),
     concessionPaise: bigint("concession_paise", { mode: "number" }).notNull().default(0),
     paidAmountPaise: bigint("paid_amount_paise", { mode: "number" }).notNull().default(0),
+    installmentsCount: integer("installments_count").notNull().default(1),
     dueDate: timestamp("due_date", { withTimezone: true }).notNull(),
     status: varchar("status", { length: 24 }).notNull().default("PENDING"),
   },
@@ -173,5 +177,25 @@ export const voucherLines = pgTable(
   },
   (table) => ({
     voucherIdx: index("voucher_lines_voucher_idx").on(table.voucherId),
+  })
+);
+
+export const feeLedgerEntries = pgTable(
+  "fee_ledger_entries",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ...tenantOwnedColumns,
+    studentId: uuid("student_id").references(() => students.id).notNull(),
+    demandId: uuid("demand_id").references(() => feeDemands.id),
+    paymentId: uuid("payment_id").references(() => feePayments.id),
+    entryType: varchar("entry_type", { length: 24 }).notNull(), // DEMAND, PAYMENT, WAIVER, SCHOLARSHIP, REFUND
+    debitPaise: bigint("debit_paise", { mode: "number" }).notNull().default(0),
+    creditPaise: bigint("credit_paise", { mode: "number" }).notNull().default(0),
+    runningBalancePaise: bigint("running_balance_paise", { mode: "number" }).notNull().default(0),
+    receiptNumber: varchar("receipt_number", { length: 64 }),
+    narration: text("narration").notNull(),
+  },
+  (table) => ({
+    studentIdx: index("fee_ledger_student_idx").on(table.tenantId, table.studentId),
   })
 );

@@ -3,6 +3,8 @@ import { db } from "@/db";
 import {
   attendanceRecords,
   feeDemands,
+  feeLedgerEntries,
+  feePayments,
   notices,
   results,
   students,
@@ -10,6 +12,7 @@ import {
 import { requireTenantSession } from "@/lib/tenant-context";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { formatPaise } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -29,12 +32,31 @@ export default async function StudentDashboardPage() {
     )
     .limit(1);
 
-  const [demands, resList, attList, noticeList] = await Promise.all([
+  const [demands, payments, ledger, resList, attList, noticeList] = await Promise.all([
     student
       ? db
           .select()
           .from(feeDemands)
           .where(and(eq(feeDemands.tenantId, ctx.tenantId), eq(feeDemands.studentId, student.id)))
+      : Promise.resolve([]),
+    student
+      ? db
+          .select()
+          .from(feePayments)
+          .where(and(eq(feePayments.tenantId, ctx.tenantId), eq(feePayments.studentId, student.id)))
+          .orderBy(desc(feePayments.paidAt))
+      : Promise.resolve([]),
+    student
+      ? db
+          .select()
+          .from(feeLedgerEntries)
+          .where(
+            and(
+              eq(feeLedgerEntries.tenantId, ctx.tenantId),
+              eq(feeLedgerEntries.studentId, student.id)
+            )
+          )
+          .orderBy(desc(feeLedgerEntries.createdAt))
       : Promise.resolve([]),
     student
       ? db
@@ -90,7 +112,7 @@ export default async function StudentDashboardPage() {
           <CardContent className="text-3xl font-bold">{attPct}%</CardContent>
         </Card>
         <Card id="fees">
-          <CardHeader><CardTitle className="text-sm text-slate-500">Pending Fee Dues</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-sm text-slate-500">Remaining Fee Balance</CardTitle></CardHeader>
           <CardContent className="text-3xl font-bold text-amber-600">
             {formatPaise(totalDuePaise)}
           </CardContent>
@@ -102,6 +124,79 @@ export default async function StudentDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Student Receipts (Student Copy Only) */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-base">My Fee Receipts (Student Copy)</CardTitle>
+          {student && (
+            <a href="/api/fees/ledger">
+              <Button size="sm" variant="outline">Download My Fee Ledger PDF</Button>
+            </a>
+          )}
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="border-b text-slate-500">
+              <tr>
+                <th className="py-2 pr-4">Receipt No</th>
+                <th className="py-2 pr-4">Deposited Amount</th>
+                <th className="py-2 pr-4">Mode</th>
+                <th className="py-2">Student Copy PDF</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {payments.map((p) => (
+                <tr key={p.id}>
+                  <td className="py-2 pr-4 font-mono text-xs">{p.receiptNumber}</td>
+                  <td className="py-2 pr-4 font-semibold">{formatPaise(p.amountPaise)}</td>
+                  <td className="py-2 pr-4 text-xs">{p.mode}</td>
+                  <td className="py-2">
+                    <a href={`/api/fees/receipt/${p.id}?copy=student`}>
+                      <Button size="sm" variant="outline">Download Student Copy</Button>
+                    </a>
+                  </td>
+                </tr>
+              ))}
+              {payments.length === 0 && (
+                <tr><td colSpan={4} className="py-4 text-center text-slate-500">No fee payments recorded yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      {/* Student Fee Ledger */}
+      <Card>
+        <CardHeader><CardTitle className="text-base">My Fee Ledger</CardTitle></CardHeader>
+        <CardContent className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="border-b text-slate-500">
+              <tr>
+                <th className="py-2 pr-3">Type</th>
+                <th className="py-2 pr-3">Debit</th>
+                <th className="py-2 pr-3">Credit</th>
+                <th className="py-2 pr-3">Balance</th>
+                <th className="py-2">Narration</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {ledger.map((l) => (
+                <tr key={l.id}>
+                  <td className="py-2 pr-3 font-mono">{l.entryType}</td>
+                  <td className="py-2 pr-3">{formatPaise(l.debitPaise)}</td>
+                  <td className="py-2 pr-3 text-emerald-600">{formatPaise(l.creditPaise)}</td>
+                  <td className="py-2 pr-3 font-semibold">{formatPaise(l.runningBalancePaise)}</td>
+                  <td className="py-2 text-slate-500">{l.narration}</td>
+                </tr>
+              ))}
+              {ledger.length === 0 && (
+                <tr><td colSpan={5} className="py-4 text-center text-slate-500">No fee ledger entries yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle className="text-base">Recent Notices &amp; Circulars</CardTitle></CardHeader>

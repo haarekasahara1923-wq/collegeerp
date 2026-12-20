@@ -19,6 +19,7 @@ interface Prog {
   durationYears: number;
   totalSemesters: number;
   minCreditsRequired: number;
+  standardFeePaise: number;
   nepMultipleExit: boolean;
 }
 interface Course {
@@ -43,6 +44,7 @@ export default function AcademicsPage() {
   const [progCode, setProgCode] = useState("");
   const [progName, setProgName] = useState("");
   const [degreeLevel, setDegreeLevel] = useState("UG");
+  const [standardFeeRupees, setStandardFeeRupees] = useState("45000");
   const [courseCode, setCourseCode] = useState("");
   const [courseName, setCourseName] = useState("");
   const [courseType, setCourseType] = useState("CORE");
@@ -90,6 +92,7 @@ export default function AcademicsPage() {
         durationYears: degreeLevel === "PG" ? 2 : 4,
         totalSemesters: degreeLevel === "PG" ? 4 : 8,
         minCreditsRequired: degreeLevel === "PG" ? 80 : 160,
+        standardFeePaise: Math.round(Number(standardFeeRupees || 0) * 100),
         nepMultipleExit: true,
       }),
     });
@@ -202,6 +205,12 @@ export default function AcademicsPage() {
                 <option value="PHD">PhD</option>
                 <option value="CERTIFICATE">Certificate</option>
               </Select>
+              <Input
+                type="number"
+                placeholder="Standard Fee (₹)"
+                value={standardFeeRupees}
+                onChange={(e) => setStandardFeeRupees(e.target.value)}
+              />
               <Button type="submit" size="sm" className="w-full">
                 <Plus className="h-4 w-4" /> Add Program
               </Button>
