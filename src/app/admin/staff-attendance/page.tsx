@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Calendar, Download, Check, X } from "lucide-react";
+import Link from "next/link";
+import { Calendar, Download, Check, X, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,12 +91,19 @@ export default function StaffAttendanceAdminPage() {
             Select any calendar date to view Staff In/Out logs, Approved Leaves, LWP/Absents &amp; download reports.
           </p>
         </div>
-        <a href={downloadUrl}>
-          <Button>
-            <Download className="h-4 w-4" />
-            {userIdFilter ? "Download Selected Staff PDF" : "Download All Staff Attendance PDF"}
-          </Button>
-        </a>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/admin/hr">
+            <Button variant="outline">
+              <Users className="h-4 w-4" /> Manage Staff &amp; Payroll
+            </Button>
+          </Link>
+          <a href={downloadUrl}>
+            <Button>
+              <Download className="h-4 w-4" />
+              {userIdFilter ? "Download Selected Staff PDF" : "Download All Staff Attendance PDF"}
+            </Button>
+          </a>
+        </div>
       </div>
 
       {/* Calendar Date & Staff Filter */}

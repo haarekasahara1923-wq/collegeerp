@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import bcrypt from "bcryptjs";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -10,6 +11,7 @@ import {
   payslips,
   staffAttendance,
   tenantSettings,
+  users,
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { computeEmployeePayslip, type StatutoryPayrollConfig } from "@/lib/engines/payroll";
@@ -52,7 +54,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [empList, runList, slipList, leaveList, instList] = await Promise.all([
+  const [empList, runList, slipList, leaveList, instList, staffUsers] = await Promise.all([
     db
       .select()
       .from(employees)
@@ -78,10 +80,36 @@ export async function GET(req: NextRequest) {
       .select({ id: institutes.id, name: institutes.name })
       .from(institutes)
       .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
+    db
+      .select({
+        id: users.id,
+        email: users.email,
+        mobile: users.mobile,
+        status: users.status,
+      })
+      .from(users)
+      .where(
+        and(
+          eq(users.tenantId, ctx.tenantId),
+          eq(users.accountType, "STAFF"),
+          isNull(users.deletedAt)
+        )
+      ),
   ]);
 
+  const userMap = new Map(staffUsers.map((u) => [u.id, u]));
+  const enrichedEmployees = empList.map((e) => {
+    const linkedUser = e.userId ? userMap.get(e.userId) : undefined;
+    return {
+      ...e,
+      loginEmail: linkedUser?.email ?? null,
+      loginMobile: linkedUser?.mobile ?? null,
+      hasPortalLogin: Boolean(linkedUser),
+    };
+  });
+
   return NextResponse.json({
-    employees: empList,
+    employees: enrichedEmployees,
     payrollRuns: runList,
     payslips: slipList,
     leaves: leaveList,
@@ -102,12 +130,73 @@ const postSchema = z.discriminatedUnion("action", [
     specialAllowancePaise: z.number().int().min(0).default(0),
     ifscCode: z.string().optional().default(""),
     qualificationPhd: z.boolean().default(false),
+    email: z.string().optional().default(""),
+    mobile: z.string().optional().default(""),
+    password: z.string().optional().default(""),
+  }),
+  z.object({
+    action: z.literal("TOGGLE_EMPLOYEE_STATUS"),
+    employeeId: z.string().uuid(),
+    status: z.enum(["ACTIVE", "INACTIVE"]),
+  }),
+  z.object({
+    action: z.literal("ENABLE_PORTAL_LOGIN"),
+    employeeId: z.string().uuid(),
+    email: z.string().optional().default(""),
+    mobile: z.string().optional().default(""),
+    password: z.string().optional().default(""),
   }),
   z.object({
     action: z.literal("RUN_PAYROLL"),
     monthYear: z.string().min(4),
   }),
 ]);
+
+async function ensureStaffUser(params: {
+  tenantId: string;
+  instituteId: string;
+  fullName: string;
+  email: string;
+  mobile: string;
+  password: string;
+}) {
+  const cleanEmail = params.email.trim().toLowerCase() || null;
+  const cleanMobile = params.mobile.trim() || null;
+  if (!cleanEmail && !cleanMobile) return null;
+
+  const conditions = [];
+  if (cleanEmail) conditions.push(eq(users.email, cleanEmail));
+  if (cleanMobile) conditions.push(eq(users.mobile, cleanMobile));
+
+  const [existing] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.tenantId, params.tenantId), isNull(users.deletedAt), or(...conditions)))
+    .limit(1);
+
+  if (existing) {
+    return existing.id;
+  }
+
+  const rawPwd = params.password.trim() || "Staff@123";
+  const passwordHash = await bcrypt.hash(rawPwd, 12);
+  const [created] = await db
+    .insert(users)
+    .values({
+      tenantId: params.tenantId,
+      accountType: "STAFF",
+      status: "ACTIVE",
+      fullName: params.fullName,
+      email: cleanEmail,
+      mobile: cleanMobile,
+      passwordHash,
+      defaultInstituteId: params.instituteId,
+      mustChangePassword: false,
+    })
+    .returning({ id: users.id });
+
+  return created.id;
+}
 
 export async function POST(req: NextRequest) {
   let ctx;
@@ -125,12 +214,22 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
   if (d.action === "CREATE_EMPLOYEE") {
+    const linkedUserId = await ensureStaffUser({
+      tenantId: ctx.tenantId,
+      instituteId: d.instituteId,
+      fullName: d.fullName,
+      email: d.email,
+      mobile: d.mobile,
+      password: d.password,
+    });
+
     const code = `EMP-${Date.now().toString().slice(-5)}`;
     const [emp] = await db
       .insert(employees)
       .values({
         tenantId: ctx.tenantId,
         instituteId: d.instituteId,
+        userId: linkedUserId,
         employeeCode: code,
         fullName: d.fullName,
         designation: d.designation,
@@ -145,6 +244,49 @@ export async function POST(req: NextRequest) {
       })
       .returning();
     return NextResponse.json({ employee: emp });
+  }
+
+  if (d.action === "TOGGLE_EMPLOYEE_STATUS") {
+    const [updated] = await db
+      .update(employees)
+      .set({ status: d.status, updatedAt: new Date() })
+      .where(and(eq(employees.id, d.employeeId), eq(employees.tenantId, ctx.tenantId)))
+      .returning();
+    if (!updated) {
+      return NextResponse.json({ error: "Employee not found" }, { status: 404 });
+    }
+    return NextResponse.json({ employee: updated });
+  }
+
+  if (d.action === "ENABLE_PORTAL_LOGIN") {
+    const [emp] = await db
+      .select()
+      .from(employees)
+      .where(and(eq(employees.id, d.employeeId), eq(employees.tenantId, ctx.tenantId)))
+      .limit(1);
+    if (!emp) {
+      return NextResponse.json({ error: "Employee not found" }, { status: 404 });
+    }
+    if (!d.email.trim() && !d.mobile.trim()) {
+      return NextResponse.json(
+        { error: "Provide email or mobile to enable portal login" },
+        { status: 400 }
+      );
+    }
+    const linkedUserId = await ensureStaffUser({
+      tenantId: ctx.tenantId,
+      instituteId: emp.instituteId,
+      fullName: emp.fullName,
+      email: d.email,
+      mobile: d.mobile,
+      password: d.password,
+    });
+    const [updated] = await db
+      .update(employees)
+      .set({ userId: linkedUserId, updatedAt: new Date() })
+      .where(eq(employees.id, emp.id))
+      .returning();
+    return NextResponse.json({ employee: updated });
   }
 
   // RUN_PAYROLL

@@ -5,6 +5,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   approvalRequests,
+  employees,
+  institutes,
   passwordResetRequests,
   userRoles,
   users,
@@ -125,6 +127,44 @@ export async function POST(req: NextRequest) {
         instituteId: reqRow.instituteId,
         createdBy: ctx.userId,
       });
+    }
+
+    if (parsed.data.decision === "APPROVED" && reqRow.accountType === "STAFF") {
+      const [existingEmp] = await db
+        .select({ id: employees.id })
+        .from(employees)
+        .where(and(eq(employees.tenantId, ctx.tenantId), eq(employees.userId, reqRow.userId)))
+        .limit(1);
+
+      if (!existingEmp) {
+        let instId = reqRow.instituteId;
+        if (!instId) {
+          const [firstInst] = await db
+            .select({ id: institutes.id })
+            .from(institutes)
+            .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt)))
+            .limit(1);
+          instId = firstInst?.id ?? null;
+        }
+        const [uRow] = await db
+          .select({ fullName: users.fullName })
+          .from(users)
+          .where(eq(users.id, reqRow.userId))
+          .limit(1);
+
+        if (instId && uRow) {
+          await db.insert(employees).values({
+            tenantId: ctx.tenantId,
+            instituteId: instId,
+            userId: reqRow.userId,
+            employeeCode: `EMP-${Date.now().toString().slice(-5)}`,
+            fullName: uRow.fullName,
+            designation: "Staff",
+            employeeType: "TEACHING",
+            createdBy: ctx.userId,
+          });
+        }
+      }
     }
 
     await writeAuditLog({
