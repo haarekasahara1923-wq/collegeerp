@@ -29,7 +29,7 @@ export default async function StaffLayout({
   );
 
   const navItems: NavItem[] = [
-    { label: "Staff Dashboard", href: "/staff" },
+    { label: "Staff Dashboard", labelHi: "स्टाफ डैशबोर्ड", href: "/staff" },
     ...RESOURCE_TO_NAV.filter((r) => allowedResources.has(r.resource)).map(
       (r) => r.item
     ),

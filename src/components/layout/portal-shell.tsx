@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useUiPrefs } from "@/components/providers";
 
 export interface NavItem {
   label: string;
@@ -46,8 +47,7 @@ export function PortalShell({
 }: PortalShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [dark, setDark] = useState(false);
-  const [lang, setLang] = useState<"en" | "hi">("en");
+  const { lang, toggleLang, dark, toggleDark } = useUiPrefs();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -62,13 +62,11 @@ export function PortalShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
-
-  const filteredNav = navItems.filter((item) =>
-    item.label.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredNav = navItems.filter((item) => {
+    const text = lang === "hi" && item.labelHi ? item.labelHi : item.label;
+    return text.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.label.toLowerCase().includes(searchQuery.toLowerCase());
+  });
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
@@ -202,7 +200,7 @@ export function PortalShell({
               className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <Search className="h-3.5 w-3.5" />
-              <span>Quick jump...</span>
+              <span>{lang === "hi" ? "त्वरित खोज..." : "Quick jump..."}</span>
               <kbd className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-[10px]">
                 Ctrl+K
               </kbd>
@@ -211,21 +209,21 @@ export function PortalShell({
 
           <div className="flex items-center gap-2">
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
-              onClick={() => setLang((l) => (l === "en" ? "hi" : "en"))}
+              onClick={toggleLang}
               title="Switch English / Hindi"
             >
               <Languages className="h-4 w-4" />
-              <span>{lang === "en" ? "EN" : "हिं"}</span>
+              <span>{lang === "en" ? "EN / हिं" : "हिं / EN"}</span>
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               size="icon"
-              onClick={() => setDark((d) => !d)}
-              title="Toggle theme"
+              onClick={toggleDark}
+              title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
             >
-              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {dark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </Button>
           </div>
         </header>

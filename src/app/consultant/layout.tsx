@@ -3,8 +3,8 @@ import { auth } from "@/lib/auth";
 import { PortalShell, type NavItem } from "@/components/layout/portal-shell";
 
 const CONSULTANT_NAV: NavItem[] = [
-  { label: "Dashboard & Leads", href: "/consultant" },
-  { label: "Commission Ledger", href: "/consultant#ledger" },
+  { label: "Dashboard & Leads", labelHi: "डैशबोर्ड और लीड्स", href: "/consultant" },
+  { label: "Commission Ledger", labelHi: "कमीशन लेजर", href: "/consultant#ledger" },
 ];
 
 export default async function ConsultantLayout({
