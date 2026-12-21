@@ -71,6 +71,8 @@ export const payslips = pgTable(
     esiEmployeePaise: bigint("esi_employee_paise", { mode: "number" }).notNull(),
     ptPaise: bigint("pt_paise", { mode: "number" }).notNull(),
     tds192Paise: bigint("tds_192_paise", { mode: "number" }).notNull(),
+    lwpDays: integer("lwp_days").notNull().default(0),
+    lwpDeductionPaise: bigint("lwp_deduction_paise", { mode: "number" }).notNull().default(0),
     netPayPaise: bigint("net_pay_paise", { mode: "number" }).notNull(),
   },
   (table) => ({
@@ -83,16 +85,38 @@ export const leaves = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     ...tenantOwnedColumns,
-    employeeId: uuid("employee_id").references(() => employees.id).notNull(),
+    employeeId: uuid("employee_id").references(() => employees.id),
+    userId: uuid("user_id").references(() => users.id),
     leaveType: varchar("leave_type", { length: 16 }).notNull().default("CL"),
     fromDate: varchar("from_date", { length: 16 }).notNull(),
     toDate: varchar("to_date", { length: 16 }).notNull(),
     days: integer("days").notNull().default(1),
     reason: text("reason"),
     status: varchar("status", { length: 24 }).notNull().default("PENDING"),
+    rejectionReason: text("rejection_reason"),
+    reviewedBy: uuid("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
   },
   (table) => ({
     tenantIdx: index("leaves_tenant_idx").on(table.tenantId),
+  })
+);
+
+export const staffAttendance = pgTable(
+  "staff_attendance",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ...tenantOwnedColumns,
+    userId: uuid("user_id").references(() => users.id).notNull(),
+    employeeId: uuid("employee_id").references(() => employees.id),
+    attendanceDate: varchar("attendance_date", { length: 16 }).notNull(),
+    inTime: timestamp("in_time", { withTimezone: true }),
+    outTime: timestamp("out_time", { withTimezone: true }),
+    status: varchar("status", { length: 24 }).notNull().default("PRESENT"), // PRESENT, APPROVED_LEAVE, LWP, ABSENT
+    notes: text("notes"),
+  },
+  (table) => ({
+    uq: uniqueIndex("staff_attendance_uq").on(table.tenantId, table.userId, table.attendanceDate),
   })
 );
 

@@ -8,6 +8,7 @@ import {
   leaves,
   payrollRuns,
   payslips,
+  staffAttendance,
   tenantSettings,
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
@@ -170,16 +171,29 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No active employees found" }, { status: 400 });
   }
 
+  const allStaffAtt = await db
+    .select()
+    .from(staffAttendance)
+    .where(and(eq(staffAttendance.tenantId, ctx.tenantId), isNull(staffAttendance.deletedAt)));
+
   let totalGross = 0;
   let totalDeductions = 0;
   let totalNet = 0;
 
   const computed = activeEmployees.map((emp) => {
     const slip = computeEmployeePayslip(emp, statCfg);
+    const lwpDays = allStaffAtt.filter(
+      (a) =>
+        (a.employeeId === emp.id || (emp.userId && a.userId === emp.userId)) &&
+        (a.status === "LWP" || a.status === "ABSENT")
+    ).length;
+    const lwpDeductionPaise = lwpDays > 0 ? Math.round((slip.grossPaise / 30) * lwpDays) : 0;
+    const netAfterLwp = Math.max(0, slip.netPayPaise - lwpDeductionPaise);
+
     totalGross += slip.grossPaise;
-    totalDeductions += slip.totalDeductionsPaise;
-    totalNet += slip.netPayPaise;
-    return { emp, slip };
+    totalDeductions += slip.totalDeductionsPaise + lwpDeductionPaise;
+    totalNet += netAfterLwp;
+    return { emp, slip, lwpDays, lwpDeductionPaise, netAfterLwp };
   });
 
   const [run] = await db
@@ -196,7 +210,7 @@ export async function POST(req: NextRequest) {
     .returning();
 
   await db.insert(payslips).values(
-    computed.map(({ emp, slip }) => ({
+    computed.map(({ emp, slip, lwpDays, lwpDeductionPaise, netAfterLwp }) => ({
       tenantId: ctx.tenantId,
       payrollRunId: run.id,
       employeeId: emp.id,
@@ -206,7 +220,9 @@ export async function POST(req: NextRequest) {
       esiEmployeePaise: slip.esiEmployeePaise,
       ptPaise: slip.ptPaise,
       tds192Paise: slip.tds192Paise,
-      netPayPaise: slip.netPayPaise,
+      lwpDays,
+      lwpDeductionPaise,
+      netPayPaise: netAfterLwp,
       createdBy: ctx.userId,
     }))
   );
