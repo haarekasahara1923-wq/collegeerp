@@ -23,6 +23,7 @@ interface Emp {
   loginEmail?: string | null;
   loginMobile?: string | null;
   hasPortalLogin?: boolean;
+  dob?: string | null;
 }
 interface PayrollRun {
   id: string;
@@ -58,6 +59,7 @@ export default function HrPayrollPage() {
   const [email, setEmail] = useState("");
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
+  const [dob, setDob] = useState("");
   const [staffMsg, setStaffMsg] = useState("");
   const [monthYear, setMonthYear] = useState("DEC-2026");
 
@@ -97,6 +99,7 @@ export default function HrPayrollPage() {
         email,
         mobile,
         password,
+        dob,
       }),
     });
     if (!res.ok) {
@@ -114,7 +117,26 @@ export default function HrPayrollPage() {
     setEmail("");
     setMobile("");
     setPassword("");
+    setDob("");
     await load();
+  }
+
+  async function updateStaffDob(emp: Emp) {
+    const nextDob = window.prompt(`Enter Date of Birth (YYYY-MM-DD) for ${emp.fullName}:`, emp.dob || "");
+    if (!nextDob) return;
+    const res = await fetch("/api/hr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "UPDATE_STAFF_DOB",
+        employeeId: emp.id,
+        dob: nextDob,
+      }),
+    });
+    if (res.ok) {
+      setStaffMsg(`DOB updated for ${emp.fullName}.`);
+      await load();
+    }
   }
 
   async function toggleStatus(emp: Emp) {
@@ -238,7 +260,11 @@ export default function HrPayrollPage() {
               <Label>Portal Password (default: Staff@123)</Label>
               <Input type="text" placeholder="Staff@123" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1" />
             </div>
-            <div className="sm:col-span-3 flex items-center gap-3">
+            <div>
+              <Label>Date of Birth (for Birthday Card)</Label>
+              <Input type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="mt-1" />
+            </div>
+            <div className="sm:col-span-2 flex items-center gap-3">
               <Button type="submit" size="sm">Add Staff &amp; Enable Login</Button>
               {staffMsg && <span className="text-xs text-emerald-600 font-medium">{staffMsg}</span>}
             </div>
@@ -274,9 +300,18 @@ export default function HrPayrollPage() {
                   <td className="py-2 pr-3">{formatPaise(e.basicPaise)}</td>
                   <td className="py-2 pr-3">
                     {e.hasPortalLogin ? (
-                      <span className="text-emerald-600 font-medium">
-                        {e.loginEmail || e.loginMobile}
-                      </span>
+                      <div className="space-y-0.5">
+                        <div className="text-emerald-600 font-medium">
+                          {e.loginEmail || e.loginMobile}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => updateStaffDob(e)}
+                          className="text-[10px] text-blue-600 underline"
+                        >
+                          {e.dob ? `DOB: ${e.dob}` : "+ Set DOB"}
+                        </button>
+                      </div>
                     ) : (
                       <Button size="sm" variant="outline" onClick={() => enableLogin(e)}>
                         Enable Login

@@ -12,6 +12,8 @@ import {
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { getCollegeBranding } from "@/lib/pdf-branding";
+import { isBirthdayToday } from "@/lib/birthday-pdf";
+import { BirthdayWishCard } from "@/components/ui/birthday-wish-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -99,6 +101,7 @@ export default async function StudentDashboardPage() {
   >;
   const studentPhotoUrl = studentDocs["Photo"]?.dataUrl ?? null;
   const programName = progRow[0]?.name ?? "Program";
+  const bdayStatus = isBirthdayToday(student?.dob);
 
   const presentCount = attList.filter((a) => a.status === "PRESENT").length;
   const attPct = attList.length > 0 ? Math.round((presentCount / attList.length) * 100) : 100;
@@ -122,6 +125,17 @@ export default async function StudentDashboardPage() {
         </div>
         <Badge>{ctx.accountType === "GUARDIAN" ? "Guardian Mode" : "Student Mode"}</Badge>
       </div>
+
+      {student && bdayStatus.isToday && (
+        <BirthdayWishCard
+          userId={ctx.userId}
+          todayStr={bdayStatus.todayStr}
+          recipientName={student.fullName}
+          roleLabel="Dear Student"
+          subDetail={`${programName} (Sem ${student.currentSemester}) • Enroll: ${student.enrollmentNumber}`}
+          branding={branding}
+        />
+      )}
 
       <div className="grid sm:grid-cols-3 gap-4">
         <Card id="attendance">

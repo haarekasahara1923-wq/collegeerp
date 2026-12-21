@@ -9,6 +9,8 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatPaise } from "@/lib/utils";
+import { BirthdayWishCard } from "@/components/ui/birthday-wish-card";
+import { useSession } from "next-auth/react";
 
 interface AttRecord {
   id: string;
@@ -42,12 +44,29 @@ interface SalaryRow {
   netPayPaise: number;
 }
 
+interface BirthdayInfo {
+  isToday: boolean;
+  todayStr?: string;
+  recipientName?: string;
+  subDetail?: string;
+  branding?: {
+    name: string;
+    logoUrl: string | null;
+    addressLine: string;
+    regNo: string;
+    email: string;
+    phone: string;
+  };
+}
+
 export default function StaffDashboardPage() {
+  const { data: session } = useSession();
   const [today, setToday] = useState("");
   const [todayAtt, setTodayAtt] = useState<AttRecord | null>(null);
   const [recentAtt, setRecentAtt] = useState<AttRecord[]>([]);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
   const [salaryLedger, setSalaryLedger] = useState<SalaryRow[]>([]);
+  const [birthday, setBirthday] = useState<BirthdayInfo | null>(null);
   const [punchMsg, setPunchMsg] = useState("");
 
   // Leave form
@@ -66,6 +85,7 @@ export default function StaffDashboardPage() {
     setRecentAtt(d.recentAttendance ?? []);
     setLeaves(d.leaves ?? []);
     setSalaryLedger(d.salaryLedger ?? []);
+    setBirthday(d.birthday ?? null);
   }
 
   useEffect(() => {
@@ -128,6 +148,17 @@ export default function StaffDashboardPage() {
           </Button>
         </a>
       </div>
+
+      {birthday?.isToday && birthday.branding && birthday.todayStr && (
+        <BirthdayWishCard
+          userId={session?.user?.id || "staff"}
+          todayStr={birthday.todayStr}
+          recipientName={birthday.recipientName || session?.user?.fullName || "Staff Member"}
+          roleLabel="Dear Staff Member"
+          subDetail={birthday.subDetail}
+          branding={birthday.branding}
+        />
+      )}
 
       {/* Daily IN / OUT Punch Card */}
       <Card>

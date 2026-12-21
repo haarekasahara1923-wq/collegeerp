@@ -9,10 +9,12 @@ import {
   payrollRuns,
   payslips,
   staffAttendance,
+  users,
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { formatPaise } from "@/lib/utils";
 import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
+import { isBirthdayToday } from "@/lib/birthday-pdf";
 
 async function resolveEmployeeForStaff(tenantId: string, userId: string) {
   const [emp] = await db
@@ -40,7 +42,7 @@ export async function GET(req: NextRequest) {
   const emp = await resolveEmployeeForStaff(ctx.tenantId, ctx.userId);
   const today = new Date().toISOString().slice(0, 10);
 
-  const [todayAtt, recentAtt, myLeaves, mySlips, runs] = await Promise.all([
+  const [todayAtt, recentAtt, myLeaves, mySlips, runs, userRow] = await Promise.all([
     db
       .select()
       .from(staffAttendance)
@@ -87,6 +89,11 @@ export async function GET(req: NextRequest) {
       .select({ id: payrollRuns.id, monthYear: payrollRuns.monthYear })
       .from(payrollRuns)
       .where(eq(payrollRuns.tenantId, ctx.tenantId)),
+    db
+      .select({ fullName: users.fullName, profileMetadata: users.profileMetadata })
+      .from(users)
+      .where(eq(users.id, ctx.userId))
+      .limit(1),
   ]);
 
   const runMap = new Map(runs.map((r) => [r.id, r.monthYear]));
@@ -145,6 +152,18 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  const staffDob = (userRow[0]?.profileMetadata as { dob?: string } | null)?.dob ?? null;
+  const bday = isBirthdayToday(staffDob);
+  const birthday = bday.isToday
+    ? {
+        isToday: true,
+        todayStr: bday.todayStr,
+        recipientName: emp?.fullName || userRow[0]?.fullName || ctx.fullName,
+        subDetail: emp ? `${emp.designation} • ${emp.employeeCode}` : "College Staff",
+        branding: await getCollegeBranding(ctx.tenantId, emp?.instituteId ?? null),
+      }
+    : { isToday: false };
+
   return NextResponse.json({
     today,
     todayAttendance: todayAtt[0] ?? null,
@@ -152,6 +171,7 @@ export async function GET(req: NextRequest) {
     leaves: myLeaves,
     salaryLedger,
     employee: emp,
+    birthday,
   });
 }
 

@@ -86,6 +86,7 @@ export async function GET(req: NextRequest) {
         email: users.email,
         mobile: users.mobile,
         status: users.status,
+        profileMetadata: users.profileMetadata,
       })
       .from(users)
       .where(
@@ -100,11 +101,13 @@ export async function GET(req: NextRequest) {
   const userMap = new Map(staffUsers.map((u) => [u.id, u]));
   const enrichedEmployees = empList.map((e) => {
     const linkedUser = e.userId ? userMap.get(e.userId) : undefined;
+    const dob = (linkedUser?.profileMetadata as { dob?: string } | null)?.dob ?? null;
     return {
       ...e,
       loginEmail: linkedUser?.email ?? null,
       loginMobile: linkedUser?.mobile ?? null,
       hasPortalLogin: Boolean(linkedUser),
+      dob,
     };
   });
 
@@ -133,6 +136,12 @@ const postSchema = z.discriminatedUnion("action", [
     email: z.string().optional().default(""),
     mobile: z.string().optional().default(""),
     password: z.string().optional().default(""),
+    dob: z.string().optional().default(""),
+  }),
+  z.object({
+    action: z.literal("UPDATE_STAFF_DOB"),
+    employeeId: z.string().uuid(),
+    dob: z.string(),
   }),
   z.object({
     action: z.literal("TOGGLE_EMPLOYEE_STATUS"),
@@ -145,6 +154,12 @@ const postSchema = z.discriminatedUnion("action", [
     email: z.string().optional().default(""),
     mobile: z.string().optional().default(""),
     password: z.string().optional().default(""),
+    dob: z.string().optional().default(""),
+  }),
+  z.object({
+    action: z.literal("UPDATE_STAFF_DOB"),
+    employeeId: z.string().uuid(),
+    dob: z.string(),
   }),
   z.object({
     action: z.literal("RUN_PAYROLL"),
@@ -159,6 +174,7 @@ async function ensureStaffUser(params: {
   email: string;
   mobile: string;
   password: string;
+  dob?: string;
 }) {
   const cleanEmail = params.email.trim().toLowerCase() || null;
   const cleanMobile = params.mobile.trim() || null;
@@ -169,12 +185,24 @@ async function ensureStaffUser(params: {
   if (cleanMobile) conditions.push(eq(users.mobile, cleanMobile));
 
   const [existing] = await db
-    .select({ id: users.id })
+    .select({ id: users.id, profileMetadata: users.profileMetadata })
     .from(users)
     .where(and(eq(users.tenantId, params.tenantId), isNull(users.deletedAt), or(...conditions)))
     .limit(1);
 
   if (existing) {
+    if (params.dob?.trim()) {
+      await db
+        .update(users)
+        .set({
+          profileMetadata: {
+            ...(existing.profileMetadata ?? {}),
+            dob: params.dob.trim(),
+          },
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, existing.id));
+    }
     return existing.id;
   }
 
@@ -192,6 +220,7 @@ async function ensureStaffUser(params: {
       passwordHash,
       defaultInstituteId: params.instituteId,
       mustChangePassword: false,
+      profileMetadata: params.dob?.trim() ? { dob: params.dob.trim() } : {},
     })
     .returning({ id: users.id });
 
@@ -221,6 +250,7 @@ export async function POST(req: NextRequest) {
       email: d.email,
       mobile: d.mobile,
       password: d.password,
+      dob: d.dob,
     });
 
     const code = `EMP-${Date.now().toString().slice(-5)}`;
@@ -244,6 +274,30 @@ export async function POST(req: NextRequest) {
       })
       .returning();
     return NextResponse.json({ employee: emp });
+  }
+
+  if (d.action === "UPDATE_STAFF_DOB") {
+    const [emp] = await db
+      .select()
+      .from(employees)
+      .where(and(eq(employees.id, d.employeeId), eq(employees.tenantId, ctx.tenantId)))
+      .limit(1);
+    if (!emp || !emp.userId) {
+      return NextResponse.json({ error: "Staff login must be enabled first" }, { status: 400 });
+    }
+    const [u] = await db
+      .select({ profileMetadata: users.profileMetadata })
+      .from(users)
+      .where(eq(users.id, emp.userId))
+      .limit(1);
+    await db
+      .update(users)
+      .set({
+        profileMetadata: { ...(u?.profileMetadata ?? {}), dob: d.dob.trim() },
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, emp.userId));
+    return NextResponse.json({ success: true });
   }
 
   if (d.action === "TOGGLE_EMPLOYEE_STATUS") {
