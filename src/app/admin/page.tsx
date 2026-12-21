@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Users, Briefcase, IndianRupee, FileCheck, Copy, Bell, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { formatPaise } from "@/lib/utils";
 
 interface TenantData {
@@ -66,10 +65,6 @@ export default function AdminDashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">{tenant.name} — Super Admin Dashboard</h1>
-          <p className="text-sm text-slate-500">
-            {tenant.tenantType === "UNIVERSITY" ? "University Tenant" : "College Group Tenant"} &bull;{" "}
-            <Badge variant={tenant.status === "ACTIVE" ? "success" : "warning"}>{tenant.status}</Badge>
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <code className="px-3 py-1.5 rounded bg-slate-100 dark:bg-slate-800 font-mono text-sm font-bold">
