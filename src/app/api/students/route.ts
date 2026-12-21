@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { institutes, programs, students } from "@/db/schema";
+import { consultants, institutes, programs, students } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { encryptSensitive, maskAadhaar } from "@/lib/crypto";
 import { writeAuditLog } from "@/lib/audit";
@@ -15,7 +15,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [studentList, instList, progList] = await Promise.all([
+  const [studentList, instList, progList, consultantList] = await Promise.all([
     db
       .select()
       .from(students)
@@ -34,12 +34,17 @@ export async function GET() {
       })
       .from(programs)
       .where(and(eq(programs.tenantId, ctx.tenantId), isNull(programs.deletedAt))),
+    db
+      .select({ id: consultants.id, name: consultants.name, phone: consultants.phone })
+      .from(consultants)
+      .where(and(eq(consultants.tenantId, ctx.tenantId), isNull(consultants.deletedAt))),
   ]);
 
   return NextResponse.json({
     students: studentList,
     institutes: instList,
     programs: progList,
+    consultants: consultantList,
   });
 }
 

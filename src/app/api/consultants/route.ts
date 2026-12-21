@@ -8,6 +8,8 @@ import {
   commissionPayoutBatches,
   commissionPlans,
   consultants,
+  programs,
+  students,
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { encryptSensitive, maskBankAccount } from "@/lib/crypto";
@@ -22,7 +24,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [consultantList, planList, ledgerList, batchList] = await Promise.all([
+  const [consultantList, planList, ledgerList, batchList, studentList, progList] = await Promise.all([
     db
       .select()
       .from(consultants)
@@ -43,7 +45,7 @@ export async function GET() {
         )
       )
       .orderBy(desc(commissionLedgerEntries.createdAt))
-      .limit(100),
+      .limit(200),
     db
       .select()
       .from(commissionPayoutBatches)
@@ -54,6 +56,22 @@ export async function GET() {
         )
       )
       .orderBy(desc(commissionPayoutBatches.createdAt)),
+    db
+      .select({
+        id: students.id,
+        fullName: students.fullName,
+        enrollmentNumber: students.enrollmentNumber,
+        mobile: students.mobile,
+        programId: students.programId,
+        consultantId: students.consultantId,
+        lifecycleStatus: students.lifecycleStatus,
+      })
+      .from(students)
+      .where(and(eq(students.tenantId, ctx.tenantId), isNull(students.deletedAt))),
+    db
+      .select({ id: programs.id, name: programs.name })
+      .from(programs)
+      .where(and(eq(programs.tenantId, ctx.tenantId), isNull(programs.deletedAt))),
   ]);
 
   return NextResponse.json({
@@ -61,6 +79,8 @@ export async function GET() {
     plans: planList,
     ledger: ledgerList,
     payoutBatches: batchList,
+    students: studentList,
+    programs: progList,
   });
 }
 
@@ -121,6 +141,10 @@ const postSchema = z.discriminatedUnion("action", [
     paymentMode: z.enum(["NEFT", "UPI", "CHEQUE"]).default("NEFT"),
     utrNumber: z.string().min(3),
   }),
+  z.object({
+    action: z.literal("APPROVE_CONSULTANT"),
+    consultantId: z.string().uuid(),
+  }),
 ]);
 
 async function getLatestBalance(tenantId: string, consultantId: string): Promise<number> {
@@ -153,6 +177,15 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
+
+  if (d.action === "APPROVE_CONSULTANT") {
+    const [updated] = await db
+      .update(consultants)
+      .set({ status: "ACTIVE", updatedAt: new Date() })
+      .where(and(eq(consultants.id, d.consultantId), eq(consultants.tenantId, ctx.tenantId)))
+      .returning();
+    return NextResponse.json({ consultant: updated });
+  }
 
   if (d.action === "CREATE_CONSULTANT") {
     const referralCode = `REF-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;

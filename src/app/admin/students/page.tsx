@@ -34,26 +34,30 @@ interface StudentRow {
   ifscCode: string | null;
   documentsJson: Record<string, { name: string; mimeType: string; dataUrl: string }> | null;
   currentSemester: number;
+  consultantId?: string | null;
   isBlocked: boolean;
   lifecycleStatus: string;
 }
 
 interface Inst { id: string; name: string; shortName: string }
 interface Prog { id: string; name: string; code: string; instituteId?: string }
+interface Cons { id: string; name: string; phone: string }
 
 export default function StudentsSisPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [institutes, setInstitutes] = useState<Inst[]>([]);
   const [programs, setPrograms] = useState<Prog[]>([]);
+  const [consultants, setConsultants] = useState<Cons[]>([]);
 
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [editDocs, setEditDocs] = useState<Record<string, { name: string; mimeType: string; dataUrl: string }>>({});
 
-  // Search & Filter State (matching Fee Management)
+  // Search & Filter State (matching Fee Management + Consultant-wise)
   const [filterInstId, setFilterInstId] = useState("");
   const [filterProgId, setFilterProgId] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
+  const [filterConsultantId, setFilterConsultantId] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
 
@@ -64,6 +68,7 @@ export default function StudentsSisPage() {
     setStudents(d.students ?? []);
     setInstitutes(d.institutes ?? []);
     setPrograms(d.programs ?? []);
+    setConsultants(d.consultants ?? []);
   }
 
   useEffect(() => {
@@ -141,6 +146,27 @@ export default function StudentsSisPage() {
     await load();
   }
 
+  const filteredStudents = students.filter((s) => {
+    if (filterInstId && s.instituteId !== filterInstId) return false;
+    if (filterProgId && s.programId !== filterProgId) return false;
+    if (filterConsultantId === "DIRECT" && s.consultantId) return false;
+    if (filterConsultantId && filterConsultantId !== "DIRECT" && s.consultantId !== filterConsultantId) {
+      return false;
+    }
+    const cat = (s.category || "GENERAL").toUpperCase();
+    if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
+    if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
+    if (appliedSearch.trim()) {
+      const q = appliedSearch.trim().toLowerCase();
+      return (
+        s.fullName.toLowerCase().includes(q) ||
+        s.enrollmentNumber.toLowerCase().includes(q) ||
+        s.mobile.toLowerCase().includes(q)
+      );
+    }
+    return true;
+  });
+
   return (
     <div className="space-y-6">
       <div>
@@ -153,29 +179,12 @@ export default function StudentsSisPage() {
       <Card>
         <CardHeader>
           <CardTitle>
-            Enrolled Students ({
-              students.filter((s) => {
-                if (filterInstId && s.instituteId !== filterInstId) return false;
-                if (filterProgId && s.programId !== filterProgId) return false;
-                const cat = (s.category || "GENERAL").toUpperCase();
-                if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
-                if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
-                if (appliedSearch.trim()) {
-                  const q = appliedSearch.trim().toLowerCase();
-                  return (
-                    s.fullName.toLowerCase().includes(q) ||
-                    s.enrollmentNumber.toLowerCase().includes(q) ||
-                    s.mobile.toLowerCase().includes(q)
-                  );
-                }
-                return true;
-              }).length
-            })
+            Enrolled Students ({filteredStudents.length})
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {/* Search & Filter Bar */}
-          <div className="grid sm:grid-cols-5 gap-3 items-end">
+          <div className="grid sm:grid-cols-6 gap-3 items-end">
             <div>
               <Label className="text-xs">College / Institute</Label>
               <Select
@@ -216,6 +225,16 @@ export default function StudentsSisPage() {
               </Select>
             </div>
             <div>
+              <Label className="text-xs">Consultant</Label>
+              <Select value={filterConsultantId} onChange={(e) => setFilterConsultantId(e.target.value)} className="mt-1">
+                <option value="">All Consultants</option>
+                <option value="DIRECT">Direct (No Consultant)</option>
+                {consultants.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name} ({c.phone})</option>
+                ))}
+              </Select>
+            </div>
+            <div>
               <Label className="text-xs">Enrollment No. / Name / Mobile</Label>
               <Input
                 placeholder="Search name, enroll, mobile..."
@@ -241,6 +260,7 @@ export default function StudentsSisPage() {
                   setFilterInstId("");
                   setFilterProgId("");
                   setFilterCategory("");
+                  setFilterConsultantId("");
                   setSearchInput("");
                   setAppliedSearch("");
                 }}
@@ -298,24 +318,7 @@ export default function StudentsSisPage() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {students
-                .filter((s) => {
-                  if (filterInstId && s.instituteId !== filterInstId) return false;
-                  if (filterProgId && s.programId !== filterProgId) return false;
-                  const cat = (s.category || "GENERAL").toUpperCase();
-                  if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
-                  if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
-                  if (appliedSearch.trim()) {
-                    const q = appliedSearch.trim().toLowerCase();
-                    return (
-                      s.fullName.toLowerCase().includes(q) ||
-                      s.enrollmentNumber.toLowerCase().includes(q) ||
-                      s.mobile.toLowerCase().includes(q)
-                    );
-                  }
-                  return true;
-                })
-                .map((s) => (
+              {filteredStudents.map((s) => (
                 <tr key={s.id}>
                   <td className="py-2.5 pr-3 font-mono">
                     {s.enrollmentNumber}
@@ -389,22 +392,7 @@ export default function StudentsSisPage() {
                   </td>
                 </tr>
               ))}
-              {students.filter((s) => {
-                if (filterInstId && s.instituteId !== filterInstId) return false;
-                if (filterProgId && s.programId !== filterProgId) return false;
-                const cat = (s.category || "GENERAL").toUpperCase();
-                if (filterCategory === "SC_ST" && cat !== "SC" && cat !== "ST") return false;
-                if (filterCategory && filterCategory !== "SC_ST" && cat !== filterCategory) return false;
-                if (appliedSearch.trim()) {
-                  const q = appliedSearch.trim().toLowerCase();
-                  return (
-                    s.fullName.toLowerCase().includes(q) ||
-                    s.enrollmentNumber.toLowerCase().includes(q) ||
-                    s.mobile.toLowerCase().includes(q)
-                  );
-                }
-                return true;
-              }).length === 0 && (
+              {filteredStudents.length === 0 && (
                 <tr>
                   <td colSpan={8} className="py-6 text-center text-slate-500">
                     No matching student records found.
