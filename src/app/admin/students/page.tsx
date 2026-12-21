@@ -42,12 +42,19 @@ interface StudentRow {
 interface Inst { id: string; name: string; shortName: string }
 interface Prog { id: string; name: string; code: string; instituteId?: string }
 interface Cons { id: string; name: string; phone: string }
+interface UnivMarksheet {
+  id: string;
+  studentId: string;
+  semesterLabel: string;
+  fileName: string | null;
+}
 
 export default function StudentsSisPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [institutes, setInstitutes] = useState<Inst[]>([]);
   const [programs, setPrograms] = useState<Prog[]>([]);
   const [consultants, setConsultants] = useState<Cons[]>([]);
+  const [univMarksheets, setUnivMarksheets] = useState<UnivMarksheet[]>([]);
 
   const [editing, setEditing] = useState<StudentRow | null>(null);
   const [editForm, setEditForm] = useState<Record<string, string>>({});
@@ -69,6 +76,7 @@ export default function StudentsSisPage() {
     setInstitutes(d.institutes ?? []);
     setPrograms(d.programs ?? []);
     setConsultants(d.consultants ?? []);
+    setUnivMarksheets(d.marksheets ?? []);
   }
 
   useEffect(() => {
@@ -360,6 +368,20 @@ export default function StudentsSisPage() {
                         Migration: {s.documentsJson?.["Migration Certificate"] ? "Uploaded" : "Pending"}
                       </Badge>
                     </div>
+                    {univMarksheets
+                      .filter((ms) => ms.studentId === s.id && ms.fileName)
+                      .map((ms) => (
+                        <div key={ms.id} className="flex items-center gap-1 pt-0.5">
+                          <Badge variant="default">{ms.semesterLabel}</Badge>
+                          <a href={`/api/marksheets/${ms.id}/file`} target="_blank" rel="noreferrer" className="text-blue-600 underline">
+                            View
+                          </a>
+                          <span>/</span>
+                          <a href={`/api/marksheets/${ms.id}/file?download=1`} className="text-blue-600 underline">
+                            DL
+                          </a>
+                        </div>
+                      ))}
                   </td>
                   <td className="py-2.5 pr-3">
                     <Badge variant={s.isBlocked ? "danger" : "success"}>

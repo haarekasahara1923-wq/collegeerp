@@ -18,6 +18,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Accounting & GL", labelHi: "लेखांकन", href: "/admin/accounting" },
   { label: "Attendance & LMS", labelHi: "उपस्थिति", href: "/admin/attendance" },
   { label: "Exams & Results", labelHi: "परीक्षा", href: "/admin/exams" },
+  { label: "Marksheets", labelHi: "अंकसूची", href: "/admin/marksheets" },
   { label: "HR & Payroll", labelHi: "वेतन", href: "/admin/hr" },
   { label: "Campus Operations", labelHi: "कैंपस", href: "/admin/campus" },
   { label: "Accreditation (NAAC/NIRF)", labelHi: "मान्यता", href: "/admin/accreditation" },

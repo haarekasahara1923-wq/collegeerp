@@ -129,3 +129,25 @@ export const results = pgTable(
     uq: uniqueIndex("results_exam_student_uq").on(table.examId, table.studentId),
   })
 );
+
+export const universityMarksheets = pgTable(
+  "university_marksheets",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ...tenantOwnedColumns,
+    studentId: uuid("student_id").references(() => students.id).notNull(),
+    enrollmentNumber: varchar("enrollment_number", { length: 64 }).notNull(),
+    studentName: varchar("student_name", { length: 160 }).notNull(),
+    semesterLabel: varchar("semester_label", { length: 64 }).notNull().default("Sem 1"),
+    receivingDate: varchar("receiving_date", { length: 16 }),
+    deliveredDate: varchar("delivered_date", { length: 16 }),
+    deliveredToName: varchar("delivered_to_name", { length: 160 }),
+    deliveredToMobile: varchar("delivered_to_mobile", { length: 20 }),
+    fileName: varchar("file_name", { length: 255 }),
+    fileMimeType: varchar("file_mime_type", { length: 100 }),
+    fileDataUrl: text("file_data_url"),
+  },
+  (table) => ({
+    studentIdx: index("univ_marksheets_student_idx").on(table.tenantId, table.studentId),
+  })
+);

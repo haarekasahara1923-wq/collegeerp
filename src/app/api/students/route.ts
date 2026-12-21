@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { consultants, institutes, programs, students } from "@/db/schema";
+import { consultants, institutes, programs, students, universityMarksheets } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { encryptSensitive, maskAadhaar } from "@/lib/crypto";
 import { writeAuditLog } from "@/lib/audit";
@@ -15,7 +15,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [studentList, instList, progList, consultantList] = await Promise.all([
+  const [studentList, instList, progList, consultantList, marksheetList] = await Promise.all([
     db
       .select()
       .from(students)
@@ -38,6 +38,20 @@ export async function GET() {
       .select({ id: consultants.id, name: consultants.name, phone: consultants.phone })
       .from(consultants)
       .where(and(eq(consultants.tenantId, ctx.tenantId), isNull(consultants.deletedAt))),
+    db
+      .select({
+        id: universityMarksheets.id,
+        studentId: universityMarksheets.studentId,
+        semesterLabel: universityMarksheets.semesterLabel,
+        fileName: universityMarksheets.fileName,
+      })
+      .from(universityMarksheets)
+      .where(
+        and(
+          eq(universityMarksheets.tenantId, ctx.tenantId),
+          isNull(universityMarksheets.deletedAt)
+        )
+      ),
   ]);
 
   return NextResponse.json({
@@ -45,6 +59,7 @@ export async function GET() {
     institutes: instList,
     programs: progList,
     consultants: consultantList,
+    marksheets: marksheetList,
   });
 }
 
