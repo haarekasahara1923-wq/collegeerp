@@ -3,11 +3,12 @@ import { and, eq } from "drizzle-orm";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import QRCode from "qrcode";
 import { db } from "@/db";
-import { feeDemands, feePayments, institutes, students, tenants } from "@/db/schema";
+import { feeDemands, feePayments, students } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { hasPermission } from "@/lib/rbac";
 import { formatDate, formatPaise } from "@/lib/utils";
 import { env } from "@/lib/env";
+import { embedDataUrlImage, getCollegeBranding } from "@/lib/pdf-branding";
 
 export async function GET(
   req: NextRequest,
@@ -58,17 +59,7 @@ export async function GET(
     .where(eq(feeDemands.id, payment.demandId))
     .limit(1);
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
-
-  const [inst] = await db
-    .select({ name: institutes.name })
-    .from(institutes)
-    .where(eq(institutes.id, payment.instituteId))
-    .limit(1);
+  const branding = await getCollegeBranding(ctx.tenantId, payment.instituteId);
 
   const netPayable = demand
     ? Math.max(0, demand.totalAmountPaise - demand.concessionPaise)
@@ -83,6 +74,7 @@ export async function GET(
   const page = pdfDoc.addPage([595.28, 841.89]); // A4
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
+  const logoImg = await embedDataUrlImage(pdfDoc, branding.logoUrl);
 
   const qrDataUrl = await QRCode.toDataURL(
     `${env.NEXT_PUBLIC_APP_URL}/verify/receipt-${payment.receiptNumber}`,
@@ -102,32 +94,65 @@ export async function GET(
 
     page.drawRectangle({
       x: 35,
-      y: topY - 35,
+      y: topY - 46,
       width: 525,
-      height: 45,
-      color: rgb(0.94, 0.96, 1),
+      height: 56,
+      color: rgb(0.95, 0.97, 1),
     });
 
-    page.drawText(`${inst?.name ?? ""} (${tenant?.name ?? "CollegeOS"})`, {
-      x: 48,
-      y: topY - 12,
-      size: 12,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
+    page.drawRectangle({
+      x: 35,
+      y: topY + 7,
+      width: 525,
+      height: 3,
+      color: rgb(0.09, 0.22, 0.5),
     });
+
+    let textX = 46;
+    if (logoImg) {
+      page.drawImage(logoImg, { x: 44, y: topY - 40, width: 38, height: 38 });
+      textX = 90;
+    }
+
+    page.drawText(branding.name.slice(0, 58), {
+      x: textX,
+      y: topY - 10,
+      size: 11.5,
+      font: fontBold,
+      color: rgb(0.08, 0.2, 0.48),
+    });
+
+    const subBranding = [
+      branding.regNo ? `Reg: ${branding.regNo}` : "",
+      branding.addressLine,
+      branding.phone ? `Ph: ${branding.phone}` : "",
+      branding.email ? branding.email : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    if (subBranding) {
+      page.drawText(subBranding.slice(0, 88), {
+        x: textX,
+        y: topY - 22,
+        size: 7,
+        font: fontRegular,
+        color: rgb(0.32, 0.37, 0.45),
+      });
+    }
 
     page.drawText(`FEE RECEIPT — ${copyLabel}`, {
-      x: 48,
-      y: topY - 28,
-      size: 10,
+      x: textX,
+      y: topY - 36,
+      size: 9.5,
       font: fontBold,
       color: rgb(0.1, 0.1, 0.12),
     });
 
     page.drawText(`Receipt: ${payment.receiptNumber} | Date: ${formatDate(payment.paidAt)}`, {
-      x: 330,
-      y: topY - 28,
-      size: 8.5,
+      x: 335,
+      y: topY - 36,
+      size: 8,
       font: fontRegular,
     });
 

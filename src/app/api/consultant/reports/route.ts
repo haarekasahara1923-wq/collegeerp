@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { db } from "@/db";
 import {
   commissionLedgerEntries,
   consultants,
   programs,
   students,
-  tenants,
   users,
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { formatDate, formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 async function resolveConsultantForUser(tenantId: string, userId: string) {
   const [u] = await db
@@ -50,15 +50,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Consultant profile not linked" }, { status: 404 });
   }
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
-
   const type = req.nextUrl.searchParams.get("type") || "ledger";
   const programId = req.nextUrl.searchParams.get("programId") || "";
 
+  const branding = await getCollegeBranding(ctx.tenantId, null);
   const pdfDoc = await PDFDocument.create();
   let page = pdfDoc.addPage([595.28, 841.89]);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -84,20 +79,14 @@ export async function GET(req: NextRequest) {
     const progMap = new Map(progList.map((p) => [p.id, p.name]));
 
     let y = 795;
-    const drawHeader = () => {
-      page.drawText(tenant?.name ?? "CollegeOS", {
-        x: 40,
-        y,
-        size: 13,
-        font: fontBold,
-        color: rgb(0.11, 0.25, 0.56),
-      });
-      y -= 18;
-      page.drawText(
-        `REFERRED STUDENTS (COURSE-WISE) — ${consultant.name} (${consultant.referralCode})`,
-        { x: 40, y, size: 10, font: fontBold }
+    const drawHeader = async () => {
+      y = await drawPremiumPdfHeader(
+        pdfDoc,
+        page,
+        branding,
+        `REFERRED STUDENTS (COURSE-WISE) — ${consultant.name}`,
+        `Referral Code: ${consultant.referralCode}`
       );
-      y -= 24;
       page.drawText("Course / Program", { x: 40, y, size: 8.5, font: fontBold });
       page.drawText("Enrollment No.", { x: 180, y, size: 8.5, font: fontBold });
       page.drawText("Student Name", { x: 285, y, size: 8.5, font: fontBold });
@@ -106,12 +95,11 @@ export async function GET(req: NextRequest) {
       y -= 16;
     };
 
-    drawHeader();
+    await drawHeader();
     for (const s of refStudents) {
       if (y < 55) {
         page = pdfDoc.addPage([595.28, 841.89]);
-        y = 795;
-        drawHeader();
+        await drawHeader();
       }
       page.drawText((progMap.get(s.programId) ?? "Program").slice(0, 24), { x: 40, y, size: 8, font: fontRegular });
       page.drawText(s.enrollmentNumber, { x: 180, y, size: 8, font: fontRegular });
@@ -143,20 +131,14 @@ export async function GET(req: NextRequest) {
     .orderBy(desc(commissionLedgerEntries.createdAt));
 
   let y = 795;
-  const drawHeader = () => {
-    page.drawText(tenant?.name ?? "CollegeOS", {
-      x: 40,
-      y,
-      size: 13,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
-    });
-    y -= 18;
-    page.drawText(
-      `MY COMMISSION LEDGER — ${consultant.name} (${consultant.referralCode})`,
-      { x: 40, y, size: 10, font: fontBold }
+  const drawHeader = async () => {
+    y = await drawPremiumPdfHeader(
+      pdfDoc,
+      page,
+      branding,
+      `MY COMMISSION LEDGER — ${consultant.name}`,
+      `Referral Code: ${consultant.referralCode}`
     );
-    y -= 24;
     page.drawText("Date", { x: 40, y, size: 8.5, font: fontBold });
     page.drawText("Type", { x: 110, y, size: 8.5, font: fontBold });
     page.drawText("Amount", { x: 195, y, size: 8.5, font: fontBold });
@@ -166,12 +148,11 @@ export async function GET(req: NextRequest) {
     y -= 16;
   };
 
-  drawHeader();
+  await drawHeader();
   for (const e of entries) {
     if (y < 55) {
       page = pdfDoc.addPage([595.28, 841.89]);
-      y = 795;
-      drawHeader();
+      await drawHeader();
     }
     page.drawText(formatDate(e.createdAt), { x: 40, y, size: 8, font: fontRegular });
     page.drawText(e.entryType, { x: 110, y, size: 8, font: fontRegular });

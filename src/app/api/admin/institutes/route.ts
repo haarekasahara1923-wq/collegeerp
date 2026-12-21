@@ -89,3 +89,69 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ institute: created });
 }
+
+const updateProfileSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(2).max(200),
+  shortName: z.string().min(1).max(32).optional(),
+  address: z.string().max(500).optional().default(""),
+  city: z.string().max(80).optional().default(""),
+  state: z.string().max(80).optional().default(""),
+  pincode: z.string().max(12).optional().default(""),
+  email: z.string().max(160).optional().default(""),
+  phone: z.string().max(20).optional().default(""),
+  website: z.string().max(255).optional().default(""),
+  affiliationNumber: z.string().max(80).optional().default(""),
+  logoUrl: z.string().optional().nullable(),
+});
+
+export async function PATCH(req: NextRequest) {
+  let ctx;
+  try {
+    ctx = await requirePermission("institutes", "edit");
+  } catch {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = updateProfileSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Validation failed" }, { status: 400 });
+  }
+
+  const d = parsed.data;
+  const [updated] = await db
+    .update(institutes)
+    .set({
+      name: d.name.trim(),
+      ...(d.shortName ? { shortName: d.shortName.trim() } : {}),
+      address: d.address.trim() || null,
+      city: d.city.trim() || null,
+      state: d.state.trim() || null,
+      pincode: d.pincode.trim() || null,
+      email: d.email.trim() || null,
+      phone: d.phone.trim() || null,
+      website: d.website.trim() || null,
+      affiliationNumber: d.affiliationNumber.trim() || null,
+      logoUrl: d.logoUrl ?? null,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(institutes.id, d.id), eq(institutes.tenantId, ctx.tenantId)))
+    .returning();
+
+  if (!updated) {
+    return NextResponse.json({ error: "College / Institute not found" }, { status: 404 });
+  }
+
+  await writeAuditLog({
+    tenantId: ctx.tenantId,
+    actorUserId: ctx.userId,
+    actorAccountType: ctx.accountType,
+    action: "COLLEGE_PROFILE_UPDATED",
+    entityType: "institute",
+    entityId: updated.id,
+    newValues: { name: updated.name, affiliationNumber: updated.affiliationNumber },
+  });
+
+  return NextResponse.json({ institute: updated });
+}

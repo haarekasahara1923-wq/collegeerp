@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { z } from "zod";
 import { db } from "@/db";
-import { employees, leaves, staffAttendance, tenants, users } from "@/db/schema";
+import { employees, leaves, staffAttendance, users } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 function getDatesInRange(fromStr: string, toStr: string): string[] {
   const res: string[] = [];
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
   const format = (req.nextUrl.searchParams.get("format") || "json").toLowerCase();
   const monthPrefix = date.slice(0, 7);
 
-  const [staffUsers, empList, allAttendance, leaveList, tenantRow] = await Promise.all([
+  const [staffUsers, empList, allAttendance, leaveList] = await Promise.all([
     db
       .select({
         id: users.id,
@@ -63,7 +64,6 @@ export async function GET(req: NextRequest) {
       .from(leaves)
       .where(and(eq(leaves.tenantId, ctx.tenantId), isNull(leaves.deletedAt)))
       .orderBy(desc(leaves.createdAt)),
-    db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, ctx.tenantId)).limit(1),
   ]);
 
   const empByUserId = new Map(empList.filter((e) => e.userId).map((e) => [e.userId!, e]));
@@ -99,26 +99,21 @@ export async function GET(req: NextRequest) {
   });
 
   if (format === "pdf") {
+    const branding = await getCollegeBranding(ctx.tenantId, null);
     const pdfDoc = await PDFDocument.create();
     let page = pdfDoc.addPage([595.28, 841.89]);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
     let y = 795;
-    const drawHeader = () => {
-      page.drawText(tenantRow[0]?.name ?? "CollegeOS", {
-        x: 40,
-        y,
-        size: 13,
-        font: fontBold,
-        color: rgb(0.11, 0.25, 0.56),
-      });
-      y -= 18;
-      page.drawText(
-        `STAFF ATTENDANCE & LEAVE REPORT — Date: ${date} (Month: ${monthPrefix})`,
-        { x: 40, y, size: 10, font: fontBold }
+    const drawHeader = async () => {
+      y = await drawPremiumPdfHeader(
+        pdfDoc,
+        page,
+        branding,
+        `STAFF ATTENDANCE & LEAVE REPORT — Date: ${date}`,
+        `Month: ${monthPrefix}`
       );
-      y -= 24;
       page.drawText("Staff Name", { x: 40, y, size: 8, font: fontBold });
       page.drawText("In Time", { x: 190, y, size: 8, font: fontBold });
       page.drawText("Out Time", { x: 255, y, size: 8, font: fontBold });
@@ -127,12 +122,11 @@ export async function GET(req: NextRequest) {
       y -= 16;
     };
 
-    drawHeader();
+    await drawHeader();
     for (const r of dailyRows) {
       if (y < 55) {
         page = pdfDoc.addPage([595.28, 841.89]);
-        y = 795;
-        drawHeader();
+        await drawHeader();
       }
       page.drawText(`${r.fullName} (${r.designation})`.slice(0, 28), { x: 40, y, size: 8, font: fontRegular });
       page.drawText(r.inTime, { x: 190, y, size: 8, font: fontRegular });

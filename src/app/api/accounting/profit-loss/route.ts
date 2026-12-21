@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { db } from "@/db";
 import {
   commissionLedgerEntries,
@@ -8,10 +8,10 @@ import {
   expenses,
   feePayments,
   payrollRuns,
-  tenants,
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { formatDate, formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 export async function GET(req: NextRequest) {
   let ctx;
@@ -23,8 +23,7 @@ export async function GET(req: NextRequest) {
 
   const format = (req.nextUrl.searchParams.get("format") || "json").toLowerCase();
 
-  const [tenantRow, feePays, commEntries, salaryRuns, expList, headList] = await Promise.all([
-    db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, ctx.tenantId)).limit(1),
+  const [feePays, commEntries, salaryRuns, expList, headList] = await Promise.all([
     db
       .select()
       .from(feePayments)
@@ -132,27 +131,18 @@ export async function GET(req: NextRequest) {
   ];
 
   if (format === "pdf") {
+    const branding = await getCollegeBranding(ctx.tenantId, null);
     const pdfDoc = await PDFDocument.create();
     let page = pdfDoc.addPage([595.28, 841.89]);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    let y = 795;
-    page.drawText(tenantRow[0]?.name ?? "CollegeOS", {
-      x: 40,
-      y,
-      size: 14,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
-    });
-    y -= 20;
-    page.drawText("PROFIT & LOSS ACCOUNT & CONSOLIDATED COLLEGE LEDGER", {
-      x: 40,
-      y,
-      size: 11,
-      font: fontBold,
-    });
-    y -= 26;
+    let y = await drawPremiumPdfHeader(
+      pdfDoc,
+      page,
+      branding,
+      "PROFIT & LOSS ACCOUNT & CONSOLIDATED COLLEGE LEDGER"
+    );
 
     const pnlRows: Array<[string, string]> = [
       ["INCOME — Fee Ledger (Total Fee Collections)", formatPaise(totalFeeIncomePaise)],

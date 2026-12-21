@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq, inArray, isNull } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { db } from "@/db";
 import {
   feeDemands,
@@ -8,11 +8,11 @@ import {
   institutes,
   programs,
   students,
-  tenants,
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { hasPermission } from "@/lib/rbac";
 import { formatDate, formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 export async function GET(req: NextRequest) {
   let ctx;
@@ -83,12 +83,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No matching student records found" }, { status: 404 });
   }
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
-
   const [instRow] = reqInstituteId
     ? await db
         .select({ name: institutes.name })
@@ -154,28 +148,26 @@ export async function GET(req: NextRequest) {
       return (aggByStudent.get(s.id)?.scholarship ?? 0) > 0;
     });
 
+    const branding = await getCollegeBranding(
+      ctx.tenantId,
+      reqInstituteId || matchedStudents[0]?.instituteId || null
+    );
     const pdfDoc = await PDFDocument.create();
     let page = pdfDoc.addPage([595.28, 841.89]);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
     let y = 795;
-    const drawHeader = () => {
-      page.drawText(tenant?.name ?? "CollegeOS", {
-        x: 35,
-        y,
-        size: 13,
-        font: fontBold,
-        color: rgb(0.11, 0.25, 0.56),
-      });
-      y -= 18;
-      page.drawText(
-        `CASTE-WISE & COURSE-WISE FEE / SCHOLARSHIP REPORT (${rows.length} Students)${
-          reqCategory ? ` — ${reqCategory}` : ""
-        }${progRow ? ` — ${progRow.name}` : ""}${instRow ? ` — ${instRow.name}` : ""}`.slice(0, 88),
-        { x: 35, y, size: 9.5, font: fontBold }
+    const drawHeader = async () => {
+      y = await drawPremiumPdfHeader(
+        pdfDoc,
+        page,
+        branding,
+        `CASTE-WISE & COURSE-WISE FEE / SCHOLARSHIP REPORT (${rows.length} Students)`,
+        `${reqCategory || "All Categories"}${progRow ? ` — ${progRow.name}` : ""}${
+          instRow ? ` — ${instRow.name}` : ""
+        }`
       );
-      y -= 24;
       page.drawText("Student (Enroll)", { x: 35, y, size: 8, font: fontBold });
       page.drawText("Course", { x: 160, y, size: 8, font: fontBold });
       page.drawText("Caste", { x: 245, y, size: 8, font: fontBold });
@@ -186,13 +178,12 @@ export async function GET(req: NextRequest) {
       y -= 15;
     };
 
-    drawHeader();
+    await drawHeader();
 
     for (const s of rows) {
       if (y < 55) {
         page = pdfDoc.addPage([595.28, 841.89]);
-        y = 795;
-        drawHeader();
+        await drawHeader();
       }
       const agg = aggByStudent.get(s.id) ?? {
         total: 0,
@@ -249,6 +240,10 @@ export async function GET(req: NextRequest) {
     )
     .orderBy(asc(feeLedgerEntries.createdAt));
 
+  const branding = await getCollegeBranding(
+    ctx.tenantId,
+    reqInstituteId || matchedStudents[0]?.instituteId || null
+  );
   const pdfDoc = await PDFDocument.create();
   let page = pdfDoc.addPage([595.28, 841.89]);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
@@ -265,17 +260,13 @@ export async function GET(req: NextRequest) {
   }
 
   let y = 795;
-  const drawHeader = () => {
-    page.drawText(tenant?.name ?? "CollegeOS", {
-      x: 40,
-      y,
-      size: 13,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
-    });
-    y -= 18;
-    page.drawText(subtitle.slice(0, 82), { x: 40, y, size: 10, font: fontBold });
-    y -= 24;
+  const drawHeader = async () => {
+    y = await drawPremiumPdfHeader(
+      pdfDoc,
+      page,
+      branding,
+      subtitle.slice(0, 82)
+    );
     page.drawText("Date", { x: 40, y, size: 8.5, font: fontBold });
     page.drawText("Student", { x: 100, y, size: 8.5, font: fontBold });
     page.drawText("Type", { x: 205, y, size: 8.5, font: fontBold });
@@ -286,13 +277,12 @@ export async function GET(req: NextRequest) {
     y -= 16;
   };
 
-  drawHeader();
+  await drawHeader();
 
   for (const e of entries) {
     if (y < 55) {
       page = pdfDoc.addPage([595.28, 841.89]);
-      y = 795;
-      drawHeader();
+      await drawHeader();
     }
     const st = studentMap.get(e.studentId);
     page.drawText(formatDate(e.createdAt), { x: 40, y, size: 8, font: fontRegular });

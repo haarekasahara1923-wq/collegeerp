@@ -404,8 +404,8 @@ export default function StudentsSisPage() {
                       <Button size="sm" variant="destructive" onClick={() => deleteStudent(s)}>
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
-                      <a href={`/api/students/${s.id}/certificate?type=ID_CARD`}>
-                        <Button size="sm" variant="ghost"><Download className="h-3.5 w-3.5" /> ID</Button>
+                      <a href={`/api/students/${s.id}/id-card`}>
+                        <Button size="sm" variant="outline"><Download className="h-3.5 w-3.5" /> ID Card</Button>
                       </a>
                       <a href={`/api/students/${s.id}/certificate?type=BONAFIDE`}>
                         <Button size="sm" variant="ghost"><FileText className="h-3.5 w-3.5" /> Bonafide</Button>

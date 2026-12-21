@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { institutes, programs, studentCertificates, students, tenants } from "@/db/schema";
+import { programs, studentCertificates, students } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { generateBrandedPdf } from "@/lib/pdf";
+import { getCollegeBranding } from "@/lib/pdf-branding";
+import { generateStudentIdCardPdf } from "@/lib/id-card-pdf";
 import { env } from "@/lib/env";
 
 export async function GET(
@@ -36,23 +38,36 @@ export async function GET(
     return NextResponse.json({ error: "Student not found" }, { status: 404 });
   }
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
+  const [branding, [prog]] = await Promise.all([
+    getCollegeBranding(ctx.tenantId, student.instituteId),
+    db
+      .select({ name: programs.name })
+      .from(programs)
+      .where(eq(programs.id, student.programId))
+      .limit(1),
+  ]);
 
-  const [inst] = await db
-    .select({ name: institutes.name })
-    .from(institutes)
-    .where(eq(institutes.id, student.instituteId))
-    .limit(1);
-
-  const [prog] = await db
-    .select({ name: programs.name })
-    .from(programs)
-    .where(eq(programs.id, student.programId))
-    .limit(1);
+  if (certType === "ID_CARD") {
+    const docs = (student.documentsJson ?? {}) as Record<
+      string,
+      { dataUrl?: string }
+    >;
+    const idBytes = await generateStudentIdCardPdf({
+      branding,
+      studentName: student.fullName,
+      fatherName: student.fatherName || "—",
+      enrollmentNumber: student.enrollmentNumber,
+      programName: `${prog?.name ?? "Program"} (Sem ${student.currentSemester})`,
+      academicSession: student.academicSession || "",
+      photoDataUrl: docs["Photo"]?.dataUrl ?? null,
+    });
+    return new NextResponse(Buffer.from(idBytes), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="ID-CARD-${student.enrollmentNumber.replace(/\//g, "-")}.pdf"`,
+      },
+    });
+  }
 
   const serialNumber = `${certType}-${Date.now().toString().slice(-6)}`;
   const verifyToken = crypto.randomBytes(16).toString("hex");
@@ -67,7 +82,8 @@ export async function GET(
   });
 
   const pdfBytes = await generateBrandedPdf({
-    institutionName: `${inst?.name ?? ""} (${tenant?.name ?? "CollegeOS"})`,
+    institutionName: branding.name,
+    branding,
     title: `${certType.replace(/_/g, " ")} CERTIFICATE`,
     subtitle: `Serial No: ${serialNumber} • Issued: ${new Date().toLocaleDateString("en-IN")}`,
     lines: [

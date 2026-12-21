@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import {
   Document,
   ImageRun,
@@ -13,9 +13,10 @@ import {
   WidthType,
 } from "docx";
 import { db } from "@/db";
-import { applications, institutes, programs, tenants } from "@/db/schema";
+import { applications, programs } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 function decodeDataUrl(dataUrl: string): { mime: string; buffer: Buffer } | null {
   const match = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
@@ -46,23 +47,14 @@ export async function GET(
     return NextResponse.json({ error: "Application not found" }, { status: 404 });
   }
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
-
-  const [inst] = await db
-    .select({ name: institutes.name })
-    .from(institutes)
-    .where(eq(institutes.id, app.instituteId))
-    .limit(1);
-
-  const [prog] = await db
-    .select({ name: programs.name })
-    .from(programs)
-    .where(eq(programs.id, app.programId))
-    .limit(1);
+  const [branding, [prog]] = await Promise.all([
+    getCollegeBranding(ctx.tenantId, app.instituteId),
+    db
+      .select({ name: programs.name })
+      .from(programs)
+      .where(eq(programs.id, app.programId))
+      .limit(1),
+  ]);
 
   const fields: Array<[string, string]> = [
     ["Application Number", app.applicationNumber],
@@ -121,7 +113,7 @@ export async function GET(
       new Paragraph({
         children: [
           new TextRun({
-            text: `${inst?.name ?? ""} (${tenant?.name ?? "CollegeOS"})`,
+            text: branding.name,
             bold: true,
             size: 28,
           }),
@@ -194,23 +186,13 @@ export async function GET(
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
   let page = pdfDoc.addPage([595.28, 841.89]);
-  let y = 795;
-
-  page.drawText(`${inst?.name ?? ""} (${tenant?.name ?? "CollegeOS"})`, {
-    x: 45,
-    y,
-    size: 14,
-    font: fontBold,
-    color: rgb(0.11, 0.25, 0.56),
-  });
-  y -= 20;
-  page.drawText(`ADMISSION APPLICATION FORM — ${app.applicationNumber}`, {
-    x: 45,
-    y,
-    size: 11,
-    font: fontBold,
-  });
-  y -= 25;
+  let y = await drawPremiumPdfHeader(
+    pdfDoc,
+    page,
+    branding,
+    `ADMISSION APPLICATION FORM — ${app.applicationNumber}`,
+    `Session: ${app.academicSession || "—"} | Date: ${app.admissionDate || "—"}`
+  );
 
   for (const [label, value] of fields) {
     if (y < 60) {

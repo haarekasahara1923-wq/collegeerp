@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull, or } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -9,10 +9,10 @@ import {
   payrollRuns,
   payslips,
   staffAttendance,
-  tenants,
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
 import { formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 async function resolveEmployeeForStaff(tenantId: string, userId: string) {
   const [emp] = await db
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
   const emp = await resolveEmployeeForStaff(ctx.tenantId, ctx.userId);
   const today = new Date().toISOString().slice(0, 10);
 
-  const [todayAtt, recentAtt, myLeaves, mySlips, runs, tenantRow] = await Promise.all([
+  const [todayAtt, recentAtt, myLeaves, mySlips, runs] = await Promise.all([
     db
       .select()
       .from(staffAttendance)
@@ -87,7 +87,6 @@ export async function GET(req: NextRequest) {
       .select({ id: payrollRuns.id, monthYear: payrollRuns.monthYear })
       .from(payrollRuns)
       .where(eq(payrollRuns.tenantId, ctx.tenantId)),
-    db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, ctx.tenantId)).limit(1),
   ]);
 
   const runMap = new Map(runs.map((r) => [r.id, r.monthYear]));
@@ -97,25 +96,19 @@ export async function GET(req: NextRequest) {
   }));
 
   if (req.nextUrl.searchParams.get("format") === "salary_pdf") {
+    const branding = await getCollegeBranding(ctx.tenantId, emp?.instituteId ?? null);
     const pdfDoc = await PDFDocument.create();
     let page = pdfDoc.addPage([595.28, 841.89]);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-    let y = 795;
-    page.drawText(tenantRow[0]?.name ?? "CollegeOS", {
-      x: 40,
-      y,
-      size: 13,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
-    });
-    y -= 18;
-    page.drawText(
-      `STAFF SALARY LEDGER — ${ctx.fullName}${emp ? ` (${emp.employeeCode})` : ""}`,
-      { x: 40, y, size: 10.5, font: fontBold }
+    let y = await drawPremiumPdfHeader(
+      pdfDoc,
+      page,
+      branding,
+      `STAFF SALARY LEDGER — ${ctx.fullName}`,
+      emp ? `Employee Code: ${emp.employeeCode} | ${emp.designation}` : undefined
     );
-    y -= 26;
 
     page.drawText("Month", { x: 40, y, size: 8.5, font: fontBold });
     page.drawText("Gross", { x: 120, y, size: 8.5, font: fontBold });

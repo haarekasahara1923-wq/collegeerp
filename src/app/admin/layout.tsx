@@ -7,6 +7,7 @@ import { PortalShell, type NavItem } from "@/components/layout/portal-shell";
 
 const ADMIN_NAV: NavItem[] = [
   { label: "Dashboard & College ID", labelHi: "डैशबोर्ड", href: "/admin" },
+  { label: "College Profile", labelHi: "कॉलेज प्रोफ़ाइल", href: "/admin/college-profile" },
   { label: "Institutes / Colleges", labelHi: "संस्थान", href: "/admin/institutes" },
   { label: "Users, Approvals & Resets", labelHi: "उपयोगकर्ता", href: "/admin/users" },
   { label: "Roles & Permissions", labelHi: "भूमिकाएँ", href: "/admin/roles" },

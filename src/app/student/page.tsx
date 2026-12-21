@@ -6,10 +6,12 @@ import {
   feeLedgerEntries,
   feePayments,
   notices,
+  programs,
   results,
   students,
 } from "@/db/schema";
 import { requireTenantSession } from "@/lib/tenant-context";
+import { getCollegeBranding } from "@/lib/pdf-branding";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,7 @@ export default async function StudentDashboardPage() {
     )
     .limit(1);
 
-  const [demands, payments, ledger, resList, attList, noticeList] = await Promise.all([
+  const [demands, payments, ledger, resList, attList, noticeList, branding, progRow] = await Promise.all([
     student
       ? db
           .select()
@@ -81,7 +83,22 @@ export default async function StudentDashboardPage() {
       .where(and(eq(notices.tenantId, ctx.tenantId), isNull(notices.deletedAt)))
       .orderBy(desc(notices.createdAt))
       .limit(5),
+    getCollegeBranding(ctx.tenantId, student?.instituteId ?? null),
+    student
+      ? db
+          .select({ name: programs.name })
+          .from(programs)
+          .where(eq(programs.id, student.programId))
+          .limit(1)
+      : Promise.resolve([]),
   ]);
+
+  const studentDocs = (student?.documentsJson ?? {}) as Record<
+    string,
+    { dataUrl?: string }
+  >;
+  const studentPhotoUrl = studentDocs["Photo"]?.dataUrl ?? null;
+  const programName = progRow[0]?.name ?? "Program";
 
   const presentCount = attList.filter((a) => a.status === "PRESENT").length;
   const attPct = attList.length > 0 ? Math.round((presentCount / attList.length) * 100) : 100;
@@ -124,6 +141,87 @@ export default async function StudentDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Digital College ID Card (Real-time) */}
+      {student && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">My College ID Card</CardTitle>
+              <p className="text-xs text-slate-500">
+                Standard CR80 ID Card (85.6mm × 54mm) with official college branding.
+              </p>
+            </div>
+            <a href={`/api/students/${student.id}/id-card`}>
+              <Button size="sm">Download ID Card (PDF)</Button>
+            </a>
+          </CardHeader>
+          <CardContent>
+            <div className="max-w-md rounded-xl overflow-hidden border shadow-md bg-white dark:bg-slate-950">
+              <div className="bg-blue-950 text-white px-4 py-2.5 border-b-2 border-amber-400 flex items-center gap-3">
+                {branding.logoUrl && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={branding.logoUrl}
+                    alt="College Logo"
+                    className="h-10 w-10 rounded bg-white object-contain p-0.5 shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{branding.name}</div>
+                  {branding.addressLine && (
+                    <div className="text-[10px] text-blue-200 truncate">{branding.addressLine}</div>
+                  )}
+                  {(branding.regNo || branding.phone) && (
+                    <div className="text-[10px] text-amber-300 truncate">
+                      {branding.regNo ? `Reg: ${branding.regNo}` : ""}
+                      {branding.regNo && branding.phone ? " • " : ""}
+                      {branding.phone ? `Ph: ${branding.phone}` : ""}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="p-4 flex gap-4 items-center">
+                <div className="h-24 w-20 rounded border-2 border-blue-900/30 bg-slate-100 dark:bg-slate-900 flex items-center justify-center overflow-hidden shrink-0">
+                  {studentPhotoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={studentPhotoUrl}
+                      alt={student.fullName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <span className="text-[10px] font-bold text-slate-400 text-center">
+                      STUDENT<br />PHOTO
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 space-y-1 text-xs">
+                  <div className="inline-block px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-800 dark:text-blue-200 text-[10px] font-bold">
+                    STUDENT ID CARD {student.academicSession ? `• ${student.academicSession}` : ""}
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    {student.fullName}
+                  </div>
+                  <div className="text-slate-600 dark:text-slate-400 truncate">
+                    <span className="font-semibold">Father&apos;s Name:</span> {student.fatherName || "—"}
+                  </div>
+                  <div className="font-mono font-bold text-blue-800 dark:text-blue-300">
+                    Enroll No: {student.enrollmentNumber}
+                  </div>
+                  <div className="text-slate-500 truncate">
+                    Course: {programName} (Sem {student.currentSemester})
+                  </div>
+                </div>
+              </div>
+              <div className="bg-blue-950 text-blue-100 px-4 py-1 text-[10px] flex justify-between">
+                <span>{branding.email ? `Email: ${branding.email}` : "Official Student ID"}</span>
+                <span>Valid Student Identity Card</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Student Receipts (Student Copy Only) */}
       <Card>

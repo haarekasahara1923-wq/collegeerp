@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { db } from "@/db";
-import { commissionLedgerEntries, consultants, tenants } from "@/db/schema";
+import { commissionLedgerEntries, consultants } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { formatDate, formatPaise } from "@/lib/utils";
+import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 
 export async function GET(req: NextRequest) {
   let ctx;
@@ -16,12 +17,6 @@ export async function GET(req: NextRequest) {
 
   const scope = req.nextUrl.searchParams.get("scope");
   const consultantId = req.nextUrl.searchParams.get("consultantId");
-
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
 
   if (scope === "all") {
     const allConsultants = await db
@@ -41,28 +36,20 @@ export async function GET(req: NextRequest) {
       )
       .orderBy(desc(commissionLedgerEntries.createdAt));
 
+    const branding = await getCollegeBranding(ctx.tenantId, null);
     const pdfDoc = await PDFDocument.create();
     let page = pdfDoc.addPage([595.28, 841.89]);
     const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
     const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
     let y = 795;
-    const drawHeader = () => {
-      page.drawText(tenant?.name ?? "CollegeOS", {
-        x: 40,
-        y,
-        size: 13,
-        font: fontBold,
-        color: rgb(0.11, 0.25, 0.56),
-      });
-      y -= 18;
-      page.drawText(`CONSOLIDATED COMMISSION LEDGER — ALL CONSULTANTS (${entries.length} Entries)`, {
-        x: 40,
-        y,
-        size: 10,
-        font: fontBold,
-      });
-      y -= 24;
+    const drawHeader = async () => {
+      y = await drawPremiumPdfHeader(
+        pdfDoc,
+        page,
+        branding,
+        `CONSOLIDATED COMMISSION LEDGER — ALL CONSULTANTS (${entries.length} Entries)`
+      );
       page.drawText("Date", { x: 40, y, size: 8.5, font: fontBold });
       page.drawText("Consultant", { x: 100, y, size: 8.5, font: fontBold });
       page.drawText("Type", { x: 215, y, size: 8.5, font: fontBold });
@@ -72,12 +59,11 @@ export async function GET(req: NextRequest) {
       y -= 16;
     };
 
-    drawHeader();
+    await drawHeader();
     for (const e of entries) {
       if (y < 55) {
         page = pdfDoc.addPage([595.28, 841.89]);
-        y = 795;
-        drawHeader();
+        await drawHeader();
       }
       const c = consMap.get(e.consultantId);
       page.drawText(formatDate(e.createdAt), { x: 40, y, size: 8, font: fontRegular });
@@ -123,26 +109,21 @@ export async function GET(req: NextRequest) {
     )
     .orderBy(desc(commissionLedgerEntries.createdAt));
 
+  const branding = await getCollegeBranding(ctx.tenantId, null);
   const pdfDoc = await PDFDocument.create();
   let page = pdfDoc.addPage([595.28, 841.89]);
   const fontBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const fontRegular = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
   let y = 795;
-  const drawHeader = () => {
-    page.drawText(tenant?.name ?? "CollegeOS", {
-      x: 40,
-      y,
-      size: 13,
-      font: fontBold,
-      color: rgb(0.11, 0.25, 0.56),
-    });
-    y -= 18;
-    page.drawText(
-      `COMMISSION LEDGER — ${consultant.name} (${consultant.phone} | Ref: ${consultant.referralCode})`,
-      { x: 40, y, size: 10, font: fontBold }
+  const drawHeader = async () => {
+    y = await drawPremiumPdfHeader(
+      pdfDoc,
+      page,
+      branding,
+      `COMMISSION LEDGER — ${consultant.name}`,
+      `Mobile: ${consultant.phone} | Ref: ${consultant.referralCode}`
     );
-    y -= 24;
     page.drawText("Date", { x: 40, y, size: 8.5, font: fontBold });
     page.drawText("Type", { x: 110, y, size: 8.5, font: fontBold });
     page.drawText("Amount", { x: 195, y, size: 8.5, font: fontBold });
@@ -152,12 +133,11 @@ export async function GET(req: NextRequest) {
     y -= 16;
   };
 
-  drawHeader();
+  await drawHeader();
   for (const e of entries) {
     if (y < 55) {
       page = pdfDoc.addPage([595.28, 841.89]);
-      y = 795;
-      drawHeader();
+      await drawHeader();
     }
     page.drawText(formatDate(e.createdAt), { x: 40, y, size: 8, font: fontRegular });
     page.drawText(e.entryType, { x: 110, y, size: 8, font: fontRegular });
