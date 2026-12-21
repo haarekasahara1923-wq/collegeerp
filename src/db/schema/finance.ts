@@ -199,3 +199,35 @@ export const feeLedgerEntries = pgTable(
     studentIdx: index("fee_ledger_student_idx").on(table.tenantId, table.studentId),
   })
 );
+
+export const expenseHeads = pgTable(
+  "expense_heads",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ...tenantOwnedColumns,
+    code: varchar("code", { length: 32 }).notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    description: text("description"),
+  },
+  (table) => ({
+    tenantCodeUq: uniqueIndex("expense_heads_uq").on(table.tenantId, table.code),
+  })
+);
+
+export const expenses = pgTable(
+  "expenses",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    ...tenantOwnedColumns,
+    instituteId: uuid("institute_id").references(() => institutes.id),
+    expenseHeadId: uuid("expense_head_id").references(() => expenseHeads.id).notNull(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    paymentMode: varchar("payment_mode", { length: 24 }).notNull().default("CASH"),
+    expenseDate: varchar("expense_date", { length: 16 }).notNull(),
+    narration: text("narration").notNull(),
+    voucherId: uuid("voucher_id").references(() => vouchers.id),
+  },
+  (table) => ({
+    tenantIdx: index("expenses_tenant_idx").on(table.tenantId),
+  })
+);

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Users, Briefcase, IndianRupee, FileCheck, Copy, Bell } from "lucide-react";
+import { Users, Briefcase, IndianRupee, FileCheck, Copy, Bell, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -89,8 +89,8 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* ONLY the 4 requested Quick Action Tabs */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+      {/* Quick Action Tabs */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* 1. Student Information */}
         <Link href="/admin/students" className="block group">
           <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-blue-600 transition-colors">
@@ -163,6 +163,21 @@ export default function AdminDashboardPage() {
               <CardTitle className="text-lg">4. Marksheets</CardTitle>
               <CardDescription>
                 University marksheet receiving, PDF/JPEG upload &amp; delivery register.
+              </CardDescription>
+            </CardHeader>
+          </Card>
+        </Link>
+
+        {/* 5. Expenses */}
+        <Link href="/admin/expenses" className="block group">
+          <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-rose-600 transition-colors">
+            <CardHeader>
+              <div className="h-10 w-10 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 flex items-center justify-center mb-2">
+                <Wallet className="h-5 w-5" />
+              </div>
+              <CardTitle className="text-lg">5. Expenses</CardTitle>
+              <CardDescription>
+                Create expense heads, record expenses &amp; feed College Ledger / P&amp;L A/c.
               </CardDescription>
             </CardHeader>
           </Card>
