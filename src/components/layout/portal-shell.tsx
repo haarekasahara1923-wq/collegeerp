@@ -8,15 +8,13 @@ import {
   Menu,
   X,
   Search,
-  Sun,
-  Moon,
   LogOut,
-  Languages,
   GraduationCap,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useUiPrefs } from "@/components/providers";
+import { ThemeLangToggle } from "@/components/ui/theme-lang-toggle";
 
 export interface NavItem {
   label: string;
@@ -47,7 +45,7 @@ export function PortalShell({
 }: PortalShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const { lang, toggleLang, dark, toggleDark } = useUiPrefs();
+  const { lang } = useUiPrefs();
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -207,25 +205,7 @@ export function PortalShell({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={toggleLang}
-              title="Switch English / Hindi"
-            >
-              <Languages className="h-4 w-4" />
-              <span>{lang === "en" ? "EN / हिं" : "हिं / EN"}</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={toggleDark}
-              title={dark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            >
-              {dark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
-            </Button>
-          </div>
+          <ThemeLangToggle />
         </header>
 
         <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{children}</main>

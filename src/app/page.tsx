@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { GraduationCap, ShieldCheck, Building2, Users, BookOpen } from "lucide-react";
+import { ThemeLangToggle } from "@/components/ui/theme-lang-toggle";
 
 export default function HomePage() {
   return (
@@ -13,6 +14,7 @@ export default function HomePage() {
             <span>CollegeOS</span>
           </div>
           <div className="flex items-center gap-3">
+            <ThemeLangToggle />
             <Link
               href="/login"
               className="px-4 py-2 text-sm font-medium rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
