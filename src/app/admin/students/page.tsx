@@ -14,6 +14,8 @@ interface StudentRow {
   instituteId: string;
   programId: string;
   enrollmentNumber: string;
+  admissionDate: string | null;
+  academicSession: string | null;
   fullName: string;
   fatherName: string | null;
   motherName: string | null;
@@ -73,6 +75,8 @@ export default function StudentsSisPage() {
     setEditDocs({});
     setEditForm({
       enrollmentNumber: s.enrollmentNumber,
+      admissionDate: s.admissionDate ?? "",
+      academicSession: s.academicSession ?? "",
       fullName: s.fullName,
       fatherName: s.fatherName ?? "",
       motherName: s.motherName ?? "",
@@ -316,6 +320,11 @@ export default function StudentsSisPage() {
                   <td className="py-2.5 pr-3 font-mono">
                     {s.enrollmentNumber}
                     <div className="text-slate-400">Sem {s.currentSemester}</div>
+                    {(s.admissionDate || s.academicSession) && (
+                      <div className="text-[10px] text-slate-500">
+                        {s.academicSession || "—"} | {s.admissionDate || "—"}
+                      </div>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3">
                     <div className="font-semibold text-sm">{s.fullName}</div>
@@ -422,6 +431,8 @@ export default function StudentsSisPage() {
               <form onSubmit={saveEdit} className="grid sm:grid-cols-3 gap-3">
                 {[
                   ["enrollmentNumber", "Enrollment No."],
+                  ["admissionDate", "Date of Admission"],
+                  ["academicSession", "Session"],
                   ["fullName", "Full Name"],
                   ["fatherName", "Father's Name"],
                   ["motherName", "Mother's Name"],

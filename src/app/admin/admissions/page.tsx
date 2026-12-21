@@ -61,6 +61,8 @@ export default function AdmissionsPage() {
   // Personal fields
   const [instituteId, setInstituteId] = useState("");
   const [enrollmentNumber, setEnrollmentNumber] = useState("");
+  const [admissionDate, setAdmissionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [academicSession, setAcademicSession] = useState("2026-27");
   const [fullName, setFullName] = useState("");
   const [fatherName, setFatherName] = useState("");
   const [motherName, setMotherName] = useState("");
@@ -195,6 +197,8 @@ export default function AdmissionsPage() {
             ? newConsultantPhone
             : undefined,
         enrollmentNumber,
+        admissionDate,
+        academicSession,
         fullName,
         fatherName,
         motherName,
@@ -235,6 +239,8 @@ export default function AdmissionsPage() {
     );
 
     setEnrollmentNumber("");
+    setAdmissionDate(new Date().toISOString().slice(0, 10));
+    setAcademicSession("2026-27");
     setFullName("");
     setFatherName("");
     setMotherName("");
@@ -270,6 +276,8 @@ export default function AdmissionsPage() {
     setSelectedConsultantId("");
     setNewConsultantPhone("");
     setEnrollmentNumber("");
+    setAdmissionDate(new Date().toISOString().slice(0, 10));
+    setAcademicSession("2026-27");
     setFullName("");
     setFatherName("");
     setMotherName("");
@@ -436,6 +444,14 @@ export default function AdmissionsPage() {
                 <div>
                   <Label>Enrollment No. (Optional)</Label>
                   <Input value={enrollmentNumber} onChange={(e) => setEnrollmentNumber(e.target.value)} className="mt-1" />
+                </div>
+                <div>
+                  <Label>Date of Admission *</Label>
+                  <Input type="date" value={admissionDate} onChange={(e) => setAdmissionDate(e.target.value)} required className="mt-1" />
+                </div>
+                <div>
+                  <Label>Session *</Label>
+                  <Input value={academicSession} onChange={(e) => setAcademicSession(e.target.value)} placeholder="e.g. 2026-27" required className="mt-1" />
                 </div>
                 <div>
                   <Label>Applicant Name *</Label>

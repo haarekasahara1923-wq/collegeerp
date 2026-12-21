@@ -202,6 +202,8 @@ export const students = pgTable(
     sectionId: uuid("section_id").references(() => sections.id),
     currentSemester: integer("current_semester").notNull().default(1),
     enrollmentNumber: varchar("enrollment_number", { length: 64 }).notNull(),
+    admissionDate: varchar("admission_date", { length: 16 }),
+    academicSession: varchar("academic_session", { length: 32 }),
     registrationNumber: varchar("registration_number", { length: 64 }),
     universityEnrollmentNo: varchar("university_enrollment_no", { length: 64 }),
     fullName: varchar("full_name", { length: 160 }).notNull(),

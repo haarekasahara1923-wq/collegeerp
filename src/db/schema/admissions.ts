@@ -156,6 +156,8 @@ export const applications = pgTable(
     consultantLockedAt: timestamp("consultant_locked_at", { withTimezone: true }),
     applicationNumber: varchar("application_number", { length: 64 }).notNull(),
     enrollmentNumber: varchar("enrollment_number", { length: 64 }),
+    admissionDate: varchar("admission_date", { length: 16 }),
+    academicSession: varchar("academic_session", { length: 32 }),
     fullName: varchar("full_name", { length: 160 }).notNull(),
     fatherName: varchar("father_name", { length: 160 }),
     motherName: varchar("mother_name", { length: 160 }),

@@ -67,6 +67,8 @@ export async function GET(
   const fields: Array<[string, string]> = [
     ["Application Number", app.applicationNumber],
     ["Enrollment Number", app.enrollmentNumber || "Pending"],
+    ["Date of Admission", app.admissionDate || "—"],
+    ["Academic Session", app.academicSession || "—"],
     ["Applicant Name", app.fullName],
     ["Father's Name", app.fatherName || "—"],
     ["Mother's Name", app.motherName || "—"],
