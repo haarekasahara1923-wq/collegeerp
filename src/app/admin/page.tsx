@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Users, Briefcase, IndianRupee, FileCheck, Copy, Bell, Wallet } from "lucide-react";
+import { Users, Briefcase, IndianRupee, FileCheck, Copy, Bell, Wallet, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatPaise } from "@/lib/utils";
@@ -30,6 +30,7 @@ export default function AdminDashboardPage() {
   });
   const [alerts, setAlerts] = useState<Array<{ id: string; title: string; body: string }>>([]);
   const [copied, setCopied] = useState(false);
+  const [feeMenuOpen, setFeeMenuOpen] = useState(false);
 
   async function loadAll() {
     const [ovRes, anRes, alRes] = await Promise.all([
@@ -85,7 +86,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* Quick Action Tabs */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid sm:grid-cols-3 gap-4">
         {/* 1. Student Information */}
         <Link href="/admin/students" className="block group">
           <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-blue-600 transition-colors">
@@ -101,29 +102,24 @@ export default function AdminDashboardPage() {
           </Card>
         </Link>
 
-        {/* 2. Consultant & Commissions */}
-        <Link href="/admin/consultants" className="block group">
-          <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-blue-600 transition-colors">
-            <CardHeader>
-              <div className="h-10 w-10 rounded-lg bg-indigo-50 dark:bg-indigo-950 text-indigo-600 flex items-center justify-center mb-2">
-                <Briefcase className="h-5 w-5" />
-              </div>
-              <CardTitle className="text-lg">2. Consultant &amp; Commissions</CardTitle>
-              <CardDescription>
-                View consultants, program-wise referred students, commission plans &amp; download ledgers.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        </Link>
-
-        {/* 3. Analytics: Fee Collection Till Date, Today's & Remaining Balance */}
-        <Link href="/admin/fees" className="block group">
-          <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-emerald-600 transition-colors">
+        {/* 2. Common Fee & Expenses Tab (with dropdown for Fee Management, Consultants & Expenses) */}
+        <div className="relative">
+          <Card
+            onClick={() => setFeeMenuOpen((o) => !o)}
+            className="h-full border-slate-200 dark:border-slate-800 hover:border-emerald-600 transition-colors cursor-pointer"
+          >
             <CardHeader className="pb-2">
-              <div className="h-10 w-10 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center mb-2">
-                <IndianRupee className="h-5 w-5" />
+              <div className="flex items-center justify-between">
+                <div className="h-10 w-10 rounded-lg bg-emerald-50 dark:bg-emerald-950 text-emerald-600 flex items-center justify-center mb-2">
+                  <IndianRupee className="h-5 w-5" />
+                </div>
+                <ChevronDown
+                  className={`h-5 w-5 text-slate-400 transition-transform ${
+                    feeMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
               </div>
-              <CardTitle className="text-lg">3. Fee Analytics</CardTitle>
+              <CardTitle className="text-lg">2. Fee &amp; Expenses</CardTitle>
             </CardHeader>
             <CardContent className="space-y-1.5 text-xs">
               <div className="flex justify-between">
@@ -144,35 +140,42 @@ export default function AdminDashboardPage() {
                   {formatPaise(analytics.remainingFeeBalancePaise)}
                 </strong>
               </div>
+              {feeMenuOpen && (
+                <div
+                  className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Link href="/admin/fees">
+                    <Button size="sm" variant="outline" className="h-7 text-xs">
+                      <IndianRupee className="h-3.5 w-3.5 text-emerald-600" /> Fee Management
+                    </Button>
+                  </Link>
+                  <Link href="/admin/consultants">
+                    <Button size="sm" variant="outline" className="h-7 text-xs">
+                      <Briefcase className="h-3.5 w-3.5 text-indigo-600" /> Consultants
+                    </Button>
+                  </Link>
+                  <Link href="/admin/expenses">
+                    <Button size="sm" variant="outline" className="h-7 text-xs">
+                      <Wallet className="h-3.5 w-3.5 text-rose-600" /> Expenses
+                    </Button>
+                  </Link>
+                </div>
+              )}
             </CardContent>
           </Card>
-        </Link>
+        </div>
 
-        {/* 4. Marksheets */}
+        {/* 3. Marksheets */}
         <Link href="/admin/marksheets" className="block group">
           <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-purple-600 transition-colors">
             <CardHeader>
               <div className="h-10 w-10 rounded-lg bg-purple-50 dark:bg-purple-950 text-purple-600 flex items-center justify-center mb-2">
                 <FileCheck className="h-5 w-5" />
               </div>
-              <CardTitle className="text-lg">4. Marksheets</CardTitle>
+              <CardTitle className="text-lg">3. Marksheets</CardTitle>
               <CardDescription>
                 University marksheet receiving, PDF/JPEG upload &amp; delivery register.
-              </CardDescription>
-            </CardHeader>
-          </Card>
-        </Link>
-
-        {/* 5. Expenses */}
-        <Link href="/admin/expenses" className="block group">
-          <Card className="h-full border-slate-200 dark:border-slate-800 group-hover:border-rose-600 transition-colors">
-            <CardHeader>
-              <div className="h-10 w-10 rounded-lg bg-rose-50 dark:bg-rose-950 text-rose-600 flex items-center justify-center mb-2">
-                <Wallet className="h-5 w-5" />
-              </div>
-              <CardTitle className="text-lg">5. Expenses</CardTitle>
-              <CardDescription>
-                Create expense heads, record expenses &amp; feed College Ledger / P&amp;L A/c.
               </CardDescription>
             </CardHeader>
           </Card>

@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { tenants } from "@/db/schema";
 import { PortalShell, type NavItem } from "@/components/layout/portal-shell";
+import { AdminQuickSwitchBar } from "@/components/layout/admin-quick-switch-bar";
 
 const ADMIN_NAV: NavItem[] = [
   { label: "Dashboard & College ID", labelHi: "डैशबोर्ड", href: "/admin" },
@@ -67,6 +68,7 @@ export default async function AdminLayout({
       collegeId={tenantCode}
       navItems={ADMIN_NAV}
     >
+      <AdminQuickSwitchBar />
       {children}
     </PortalShell>
   );
