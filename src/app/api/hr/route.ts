@@ -15,6 +15,12 @@ import {
 } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { computeEmployeePayslip, type StatutoryPayrollConfig } from "@/lib/engines/payroll";
+import {
+  getCommonStaffIds,
+  getSalaryAdvances,
+  saveSalaryAdvances,
+  setEmployeeCommonStaff,
+} from "@/lib/hr-extras";
 
 export async function GET(req: NextRequest) {
   let ctx;
@@ -54,76 +60,112 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [empList, runList, slipList, leaveList, instList, staffUsers] = await Promise.all([
-    db
-      .select()
-      .from(employees)
-      .where(and(eq(employees.tenantId, ctx.tenantId), isNull(employees.deletedAt)))
-      .orderBy(desc(employees.createdAt)),
-    db
-      .select()
-      .from(payrollRuns)
-      .where(and(eq(payrollRuns.tenantId, ctx.tenantId), isNull(payrollRuns.deletedAt)))
-      .orderBy(desc(payrollRuns.createdAt)),
-    db
-      .select()
-      .from(payslips)
-      .where(and(eq(payslips.tenantId, ctx.tenantId), isNull(payslips.deletedAt)))
-      .orderBy(desc(payslips.createdAt))
-      .limit(100),
-    db
-      .select()
-      .from(leaves)
-      .where(and(eq(leaves.tenantId, ctx.tenantId), isNull(leaves.deletedAt)))
-      .orderBy(desc(leaves.createdAt)),
-    db
-      .select({ id: institutes.id, name: institutes.name })
-      .from(institutes)
-      .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
-    db
-      .select({
-        id: users.id,
-        email: users.email,
-        mobile: users.mobile,
-        status: users.status,
-        profileMetadata: users.profileMetadata,
-      })
-      .from(users)
-      .where(
-        and(
-          eq(users.tenantId, ctx.tenantId),
-          eq(users.accountType, "STAFF"),
-          isNull(users.deletedAt)
-        )
-      ),
-  ]);
+  const [empList, runList, slipList, leaveList, instList, staffUsers, commonIds, advances] =
+    await Promise.all([
+      db
+        .select()
+        .from(employees)
+        .where(and(eq(employees.tenantId, ctx.tenantId), isNull(employees.deletedAt)))
+        .orderBy(desc(employees.createdAt)),
+      db
+        .select()
+        .from(payrollRuns)
+        .where(and(eq(payrollRuns.tenantId, ctx.tenantId), isNull(payrollRuns.deletedAt)))
+        .orderBy(desc(payrollRuns.createdAt)),
+      db
+        .select()
+        .from(payslips)
+        .where(and(eq(payslips.tenantId, ctx.tenantId), isNull(payslips.deletedAt)))
+        .orderBy(desc(payslips.createdAt))
+        .limit(100),
+      db
+        .select()
+        .from(leaves)
+        .where(and(eq(leaves.tenantId, ctx.tenantId), isNull(leaves.deletedAt)))
+        .orderBy(desc(leaves.createdAt)),
+      db
+        .select({ id: institutes.id, name: institutes.name })
+        .from(institutes)
+        .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
+      db
+        .select({
+          id: users.id,
+          email: users.email,
+          mobile: users.mobile,
+          status: users.status,
+          profileMetadata: users.profileMetadata,
+        })
+        .from(users)
+        .where(
+          and(
+            eq(users.tenantId, ctx.tenantId),
+            eq(users.accountType, "STAFF"),
+            isNull(users.deletedAt)
+          )
+        ),
+      getCommonStaffIds(ctx.tenantId),
+      getSalaryAdvances(ctx.tenantId),
+    ]);
 
   const userMap = new Map(staffUsers.map((u) => [u.id, u]));
+  const instMap = new Map(instList.map((i) => [i.id, i.name]));
+  const commonSet = new Set(commonIds);
+
   const enrichedEmployees = empList.map((e) => {
     const linkedUser = e.userId ? userMap.get(e.userId) : undefined;
     const dob = (linkedUser?.profileMetadata as { dob?: string } | null)?.dob ?? null;
+    const isCommonStaff = commonSet.has(e.id);
+    const unadjustedAdvancePaise = advances
+      .filter((a) => a.employeeId === e.id && a.status === "APPROVED" && !a.deductedInPayrollRunId)
+      .reduce((sum, a) => sum + a.approvedAmountPaise, 0);
     return {
       ...e,
       loginEmail: linkedUser?.email ?? null,
       loginMobile: linkedUser?.mobile ?? null,
       hasPortalLogin: Boolean(linkedUser),
       dob,
+      isCommonStaff,
+      assignedCollegeName: isCommonStaff
+        ? "Common Staff (All Colleges)"
+        : instMap.get(e.instituteId) ?? "College",
+      unadjustedAdvancePaise,
+    };
+  });
+
+  const empNameMap = new Map(empList.map((e) => [e.id, e]));
+  const enrichedPayslips = slipList.map((s) => {
+    const emp = empNameMap.get(s.employeeId);
+    const advanceDeductedPaise = advances
+      .filter(
+        (a) =>
+          a.employeeId === s.employeeId &&
+          a.status === "APPROVED" &&
+          a.deductedInPayrollRunId === s.payrollRunId
+      )
+      .reduce((sum, a) => sum + a.approvedAmountPaise, 0);
+    return {
+      ...s,
+      staffName: emp?.fullName ?? "Staff",
+      employeeCode: emp?.employeeCode ?? "—",
+      advanceDeductedPaise,
     };
   });
 
   return NextResponse.json({
     employees: enrichedEmployees,
     payrollRuns: runList,
-    payslips: slipList,
+    payslips: enrichedPayslips,
     leaves: leaveList,
     institutes: instList,
+    salaryAdvances: advances,
   });
 }
 
 const postSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("CREATE_EMPLOYEE"),
-    instituteId: z.string().uuid(),
+    instituteId: z.string().optional().default(""),
+    isCommonStaff: z.boolean().default(false),
     fullName: z.string().min(2),
     designation: z.string().min(2),
     employeeType: z.string().default("TEACHING"),
@@ -139,9 +181,11 @@ const postSchema = z.discriminatedUnion("action", [
     dob: z.string().optional().default(""),
   }),
   z.object({
-    action: z.literal("UPDATE_STAFF_DOB"),
-    employeeId: z.string().uuid(),
-    dob: z.string(),
+    action: z.literal("REVIEW_ADVANCE"),
+    advanceId: z.string().min(1),
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    approvedAmountPaise: z.number().int().min(0).optional(),
+    rejectionReason: z.string().optional().default(""),
   }),
   z.object({
     action: z.literal("TOGGLE_EMPLOYEE_STATUS"),
@@ -243,9 +287,23 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
   if (d.action === "CREATE_EMPLOYEE") {
+    let targetInstId = d.instituteId;
+    const isCommon = d.isCommonStaff || targetInstId === "COMMON" || !targetInstId;
+    if (isCommon || !targetInstId) {
+      const [firstInst] = await db
+        .select({ id: institutes.id })
+        .from(institutes)
+        .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt)))
+        .limit(1);
+      if (!firstInst) {
+        return NextResponse.json({ error: "No college/institute found" }, { status: 400 });
+      }
+      targetInstId = firstInst.id;
+    }
+
     const linkedUserId = await ensureStaffUser({
       tenantId: ctx.tenantId,
-      instituteId: d.instituteId,
+      instituteId: targetInstId,
       fullName: d.fullName,
       email: d.email,
       mobile: d.mobile,
@@ -258,7 +316,7 @@ export async function POST(req: NextRequest) {
       .insert(employees)
       .values({
         tenantId: ctx.tenantId,
-        instituteId: d.instituteId,
+        instituteId: targetInstId,
         userId: linkedUserId,
         employeeCode: code,
         fullName: d.fullName,
@@ -273,7 +331,38 @@ export async function POST(req: NextRequest) {
         createdBy: ctx.userId,
       })
       .returning();
+
+    if (isCommon) {
+      await setEmployeeCommonStaff(ctx.tenantId, emp.id, true);
+    }
+
     return NextResponse.json({ employee: emp });
+  }
+
+  if (d.action === "REVIEW_ADVANCE") {
+    const advances = await getSalaryAdvances(ctx.tenantId);
+    const idx = advances.findIndex((a) => a.id === d.advanceId);
+    if (idx === -1) {
+      return NextResponse.json({ error: "Advance request not found" }, { status: 404 });
+    }
+
+    const current = advances[idx];
+    const nextApproved =
+      d.decision === "APPROVED"
+        ? d.approvedAmountPaise ?? current.requestedAmountPaise
+        : 0;
+
+    advances[idx] = {
+      ...current,
+      status: d.decision,
+      approvedAmountPaise: nextApproved,
+      rejectionReason: d.decision === "REJECTED" ? d.rejectionReason || "Rejected" : null,
+      reviewedBy: ctx.userId,
+      reviewedAt: new Date().toISOString(),
+    };
+
+    await saveSalaryAdvances(ctx.tenantId, advances);
+    return NextResponse.json({ advance: advances[idx] });
   }
 
   if (d.action === "UPDATE_STAFF_DOB") {
@@ -372,9 +461,12 @@ export async function POST(req: NextRequest) {
     .from(staffAttendance)
     .where(and(eq(staffAttendance.tenantId, ctx.tenantId), isNull(staffAttendance.deletedAt)));
 
+  const allAdvances = await getSalaryAdvances(ctx.tenantId);
+
   let totalGross = 0;
   let totalDeductions = 0;
   let totalNet = 0;
+  const adjustedAdvanceIds: string[] = [];
 
   const computed = activeEmployees.map((emp) => {
     const slip = computeEmployeePayslip(emp, statCfg);
@@ -386,10 +478,26 @@ export async function POST(req: NextRequest) {
     const lwpDeductionPaise = lwpDays > 0 ? Math.round((slip.grossPaise / 30) * lwpDays) : 0;
     const netAfterLwp = Math.max(0, slip.netPayPaise - lwpDeductionPaise);
 
+    const empPendingAdvs = allAdvances.filter(
+      (a) =>
+        a.employeeId === emp.id &&
+        a.status === "APPROVED" &&
+        !a.deductedInPayrollRunId
+    );
+    const advanceDeductionPaise = empPendingAdvs.reduce(
+      (sum, a) => sum + a.approvedAmountPaise,
+      0
+    );
+    for (const a of empPendingAdvs) {
+      adjustedAdvanceIds.push(a.id);
+    }
+
+    const finalNetPaise = Math.max(0, netAfterLwp - advanceDeductionPaise);
+
     totalGross += slip.grossPaise;
-    totalDeductions += slip.totalDeductionsPaise + lwpDeductionPaise;
-    totalNet += netAfterLwp;
-    return { emp, slip, lwpDays, lwpDeductionPaise, netAfterLwp };
+    totalDeductions += slip.totalDeductionsPaise + lwpDeductionPaise + advanceDeductionPaise;
+    totalNet += finalNetPaise;
+    return { emp, slip, lwpDays, lwpDeductionPaise, advanceDeductionPaise, netAfterLwp: finalNetPaise };
   });
 
   const [run] = await db
@@ -422,6 +530,14 @@ export async function POST(req: NextRequest) {
       createdBy: ctx.userId,
     }))
   );
+
+  if (adjustedAdvanceIds.length > 0) {
+    const adjustedSet = new Set(adjustedAdvanceIds);
+    const updatedAdvs = allAdvances.map((a) =>
+      adjustedSet.has(a.id) ? { ...a, deductedInPayrollRunId: run.id } : a
+    );
+    await saveSalaryAdvances(ctx.tenantId, updatedAdvs);
+  }
 
   return NextResponse.json({ payrollRun: run, payslipCount: computed.length });
 }

@@ -24,6 +24,23 @@ interface Emp {
   loginMobile?: string | null;
   hasPortalLogin?: boolean;
   dob?: string | null;
+  isCommonStaff?: boolean;
+  assignedCollegeName?: string;
+  unadjustedAdvancePaise?: number;
+}
+interface SalaryAdvanceRow {
+  id: string;
+  employeeId: string;
+  staffName: string;
+  employeeCode: string;
+  requestedAmountPaise: number;
+  approvedAmountPaise: number;
+  reason: string;
+  monthYear: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  rejectionReason?: string | null;
+  deductedInPayrollRunId?: string | null;
+  createdAt: string;
 }
 interface PayrollRun {
   id: string;
@@ -36,11 +53,15 @@ interface PayrollRun {
 interface Payslip {
   id: string;
   employeeId: string;
+  staffName?: string;
+  employeeCode?: string;
   grossPaise: number;
   pfEmployeePaise: number;
   esiEmployeePaise: number;
   ptPaise: number;
   tds192Paise: number;
+  lwpDeductionPaise?: number;
+  advanceDeductedPaise?: number;
   netPayPaise: number;
 }
 
@@ -49,8 +70,12 @@ export default function HrPayrollPage() {
   const [employees, setEmployees] = useState<Emp[]>([]);
   const [runs, setRuns] = useState<PayrollRun[]>([]);
   const [payslips, setPayslips] = useState<Payslip[]>([]);
+  const [advances, setAdvances] = useState<SalaryAdvanceRow[]>([]);
+  const [editAdvanceRupees, setEditAdvanceRupees] = useState<Record<string, string>>({});
+  const [rejectAdvReasons, setRejectAdvReasons] = useState<Record<string, string>>({});
 
   const [instId, setInstId] = useState("");
+  const [isCommonStaff, setIsCommonStaff] = useState(false);
   const [fullName, setFullName] = useState("");
   const [designation, setDesignation] = useState("Assistant Professor");
   const [employeeType, setEmployeeType] = useState("TEACHING");
@@ -71,6 +96,13 @@ export default function HrPayrollPage() {
     setEmployees(d.employees ?? []);
     setRuns(d.payrollRuns ?? []);
     setPayslips(d.payslips ?? []);
+    const advList: SalaryAdvanceRow[] = d.salaryAdvances ?? [];
+    setAdvances(advList);
+    const amtMap: Record<string, string> = {};
+    for (const a of advList) {
+      amtMap[a.id] = String(Math.round((a.approvedAmountPaise || a.requestedAmountPaise) / 100));
+    }
+    setEditAdvanceRupees(amtMap);
     if (!instId && d.institutes?.[0]) setInstId(d.institutes[0].id);
   }
 
@@ -88,7 +120,8 @@ export default function HrPayrollPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "CREATE_EMPLOYEE",
-        instituteId: instId,
+        instituteId: isCommonStaff ? "COMMON" : instId,
+        isCommonStaff,
         fullName,
         designation,
         employeeType,
@@ -137,6 +170,23 @@ export default function HrPayrollPage() {
       setStaffMsg(`DOB updated for ${emp.fullName}.`);
       await load();
     }
+  }
+
+  async function reviewAdvance(adv: SalaryAdvanceRow, decision: "APPROVED" | "REJECTED") {
+    const editedRupees = Number(editAdvanceRupees[adv.id] ?? adv.requestedAmountPaise / 100);
+    const approvedAmountPaise = Math.max(0, Math.round(editedRupees * 100));
+    await fetch("/api/hr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "REVIEW_ADVANCE",
+        advanceId: adv.id,
+        decision,
+        approvedAmountPaise,
+        rejectionReason: rejectAdvReasons[adv.id] || "",
+      }),
+    });
+    await load();
   }
 
   async function toggleStatus(emp: Emp) {
@@ -219,11 +269,37 @@ export default function HrPayrollPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={addEmployee} className="grid sm:grid-cols-4 gap-3 items-end">
-            <div>
-              <Label>Institute</Label>
-              <Select value={instId} onChange={(e) => setInstId(e.target.value)} className="mt-1">
-                {institutes.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-              </Select>
+            <div className="sm:col-span-2">
+              <Label>Assign College / Common Staff</Label>
+              <div className="flex gap-2 mt-1">
+                <Select
+                  value={isCommonStaff ? "COMMON" : instId}
+                  onChange={(e) => {
+                    if (e.target.value === "COMMON") {
+                      setIsCommonStaff(true);
+                    } else {
+                      setIsCommonStaff(false);
+                      setInstId(e.target.value);
+                    }
+                  }}
+                  className="flex-1"
+                >
+                  {institutes.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
+                  <option value="COMMON">Common Staff (All Colleges)</option>
+                </Select>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isCommonStaff ? "default" : "outline"}
+                  onClick={() => setIsCommonStaff((v) => !v)}
+                >
+                  Common Staff
+                </Button>
+              </div>
             </div>
             <div>
               <Label>Full Name</Label>
@@ -284,8 +360,10 @@ export default function HrPayrollPage() {
               <tr>
                 <th className="py-2 pr-3">Emp Code</th>
                 <th className="py-2 pr-3">Name</th>
+                <th className="py-2 pr-3">College / Mapping</th>
                 <th className="py-2 pr-3">Designation</th>
                 <th className="py-2 pr-3">Basic Pay</th>
+                <th className="py-2 pr-3">Approved Advance</th>
                 <th className="py-2 pr-3">Portal Login</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2">Actions</th>
@@ -296,8 +374,20 @@ export default function HrPayrollPage() {
                 <tr key={e.id}>
                   <td className="py-2 pr-3 font-mono">{e.employeeCode}</td>
                   <td className="py-2 pr-3 font-medium">{e.fullName}</td>
+                  <td className="py-2 pr-3">
+                    <Badge variant={e.isCommonStaff ? "default" : "secondary"}>
+                      {e.assignedCollegeName || "College"}
+                    </Badge>
+                  </td>
                   <td className="py-2 pr-3">{e.designation} ({e.employeeType})</td>
                   <td className="py-2 pr-3">{formatPaise(e.basicPaise)}</td>
+                  <td className="py-2 pr-3">
+                    {(e.unadjustedAdvancePaise ?? 0) > 0 ? (
+                      <Badge variant="warning">{formatPaise(e.unadjustedAdvancePaise ?? 0)}</Badge>
+                    ) : (
+                      <span className="text-slate-400">₹0.00</span>
+                    )}
+                  </td>
                   <td className="py-2 pr-3">
                     {e.hasPortalLogin ? (
                       <div className="space-y-0.5">
@@ -330,13 +420,91 @@ export default function HrPayrollPage() {
               ))}
               {employees.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="py-4 text-center text-slate-500">
+                  <td colSpan={9} className="py-4 text-center text-slate-500">
                     No staff added yet.
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
+        </CardContent>
+      </Card>
+
+      {/* Salary Advance Requests (Edit / Approve / Reject) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            Salary Advance Requests ({advances.length})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {advances.map((a) => (
+            <div
+              key={a.id}
+              className="p-3 rounded-lg border flex flex-wrap items-center justify-between gap-3 text-xs"
+            >
+              <div>
+                <div className="font-semibold text-sm">
+                  {a.staffName} ({a.employeeCode}) — Requested: {formatPaise(a.requestedAmountPaise)}{" "}
+                  <span className="text-slate-400">({a.monthYear})</span>
+                </div>
+                <div className="text-slate-500">Reason: {a.reason}</div>
+                {a.status === "APPROVED" && (
+                  <div className="text-emerald-600 font-medium mt-0.5">
+                    Approved: {formatPaise(a.approvedAmountPaise)}{" "}
+                    {a.deductedInPayrollRunId
+                      ? "(Deducted in Month-End Payroll)"
+                      : "(Will be deducted from next Payroll / Salary Ledger)"}
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    a.status === "APPROVED"
+                      ? "success"
+                      : a.status === "REJECTED"
+                      ? "danger"
+                      : "warning"
+                  }
+                >
+                  {a.status}
+                </Badge>
+                {a.status === "PENDING" && (
+                  <>
+                    <div className="flex items-center gap-1">
+                      <span className="text-slate-500">Approve ₹:</span>
+                      <Input
+                        type="number"
+                        value={editAdvanceRupees[a.id] ?? ""}
+                        onChange={(e) =>
+                          setEditAdvanceRupees((p) => ({ ...p, [a.id]: e.target.value }))
+                        }
+                        className="w-24 h-8 text-xs"
+                      />
+                    </div>
+                    <Input
+                      placeholder="Rejection reason"
+                      value={rejectAdvReasons[a.id] ?? ""}
+                      onChange={(e) =>
+                        setRejectAdvReasons((p) => ({ ...p, [a.id]: e.target.value }))
+                      }
+                      className="w-40 h-8 text-xs"
+                    />
+                    <Button size="sm" onClick={() => reviewAdvance(a, "APPROVED")}>
+                      Approve
+                    </Button>
+                    <Button size="sm" variant="destructive" onClick={() => reviewAdvance(a, "REJECTED")}>
+                      Reject
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+          {advances.length === 0 && (
+            <p className="text-xs text-slate-500">No salary advance requests submitted yet.</p>
+          )}
         </CardContent>
       </Card>
 
@@ -379,18 +547,29 @@ export default function HrPayrollPage() {
             <table className="w-full text-sm text-left">
               <thead className="border-b text-slate-500">
                 <tr>
+                  <th className="py-2 pr-3">Staff</th>
                   <th className="py-2 pr-3">Gross</th>
-                  <th className="py-2 pr-3">PF+ESI+PT</th>
-                  <th className="py-2 pr-3">Net</th>
+                  <th className="py-2 pr-3">Stat+LWP</th>
+                  <th className="py-2 pr-3">Advance Ded.</th>
+                  <th className="py-2 pr-3">Remaining Net</th>
                   <th className="py-2">PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {payslips.map((s) => (
                   <tr key={s.id}>
+                    <td className="py-2 pr-3 font-medium text-xs">{s.staffName || "Staff"}</td>
                     <td className="py-2 pr-3">{formatPaise(s.grossPaise)}</td>
                     <td className="py-2 pr-3 text-xs">
-                      {formatPaise(s.pfEmployeePaise + s.esiEmployeePaise + s.ptPaise)}
+                      {formatPaise(
+                        s.pfEmployeePaise +
+                          s.esiEmployeePaise +
+                          s.ptPaise +
+                          (s.lwpDeductionPaise ?? 0)
+                      )}
+                    </td>
+                    <td className="py-2 pr-3 text-xs text-amber-600">
+                      {formatPaise(s.advanceDeductedPaise ?? 0)}
                     </td>
                     <td className="py-2 pr-3 font-semibold">
                       <Badge variant="success">{formatPaise(s.netPayPaise)}</Badge>

@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { employees, payrollRuns, payslips, tenants } from "@/db/schema";
+import { employees, payrollRuns, payslips } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { generateBrandedPdf } from "@/lib/pdf";
 import { formatPaise } from "@/lib/utils";
+import { getCollegeBranding } from "@/lib/pdf-branding";
 
 export async function GET(
   _req: NextRequest,
@@ -39,14 +40,11 @@ export async function GET(
     .where(eq(payrollRuns.id, slip.payrollRunId))
     .limit(1);
 
-  const [tenant] = await db
-    .select({ name: tenants.name })
-    .from(tenants)
-    .where(eq(tenants.id, ctx.tenantId))
-    .limit(1);
+  const branding = await getCollegeBranding(ctx.tenantId, emp?.instituteId ?? null);
 
   const pdfBytes = await generateBrandedPdf({
-    institutionName: tenant?.name ?? "CollegeOS",
+    institutionName: branding.name,
+    branding,
     title: `SALARY PAYSLIP — ${run?.monthYear ?? ""}`,
     subtitle: `Employee: ${emp?.fullName ?? ""} (${emp?.employeeCode ?? ""}) • ${emp?.designation ?? ""}`,
     lines: [
@@ -55,6 +53,9 @@ export async function GET(
       { label: "ESI (Employee)", value: formatPaise(slip.esiEmployeePaise) },
       { label: "Professional Tax", value: formatPaise(slip.ptPaise) },
       { label: "TDS u/s 192", value: formatPaise(slip.tds192Paise) },
+      ...(slip.lwpDeductionPaise > 0
+        ? [{ label: `LWP Deduction (${slip.lwpDays}d)`, value: formatPaise(slip.lwpDeductionPaise) }]
+        : []),
       { label: "Net Pay Credited", value: formatPaise(slip.netPayPaise) },
     ],
     footerNote: "System generated payslip. No signature required.",

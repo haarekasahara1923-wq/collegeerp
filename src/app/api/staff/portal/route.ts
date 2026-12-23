@@ -6,6 +6,7 @@ import { db } from "@/db";
 import {
   employees,
   leaves,
+  notifications,
   payrollRuns,
   payslips,
   staffAttendance,
@@ -15,7 +16,12 @@ import { requireTenantSession } from "@/lib/tenant-context";
 import { formatPaise } from "@/lib/utils";
 import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 import { isBirthdayToday } from "@/lib/birthday-pdf";
-import { getInstituteCampusLocation, haversineDistanceMeters } from "@/lib/geo";
+import {
+  getAllCampusLocations,
+  getInstituteCampusLocation,
+  haversineDistanceMeters,
+} from "@/lib/geo";
+import { getCommonStaffIds, getSalaryAdvances, saveSalaryAdvances } from "@/lib/hr-extras";
 
 async function resolveEmployeeForStaff(tenantId: string, userId: string) {
   const [emp] = await db
@@ -43,7 +49,7 @@ export async function GET(req: NextRequest) {
   const emp = await resolveEmployeeForStaff(ctx.tenantId, ctx.userId);
   const today = new Date().toISOString().slice(0, 10);
 
-  const [todayAtt, recentAtt, myLeaves, mySlips, runs, userRow] = await Promise.all([
+  const [todayAtt, recentAtt, myLeaves, mySlips, runs, userRow, allAdvances] = await Promise.all([
     db
       .select()
       .from(staffAttendance)
@@ -95,13 +101,31 @@ export async function GET(req: NextRequest) {
       .from(users)
       .where(eq(users.id, ctx.userId))
       .limit(1),
+    getSalaryAdvances(ctx.tenantId),
   ]);
 
+  const myAdvances = allAdvances.filter(
+    (a) => a.userId === ctx.userId || (emp && a.employeeId === emp.id)
+  );
+  const unadjustedAdvancePaise = myAdvances
+    .filter((a) => a.status === "APPROVED" && !a.deductedInPayrollRunId)
+    .reduce((sum, a) => sum + a.approvedAmountPaise, 0);
+
   const runMap = new Map(runs.map((r) => [r.id, r.monthYear]));
-  const salaryLedger = mySlips.map((s) => ({
-    ...s,
-    monthYear: runMap.get(s.payrollRunId) ?? "Payroll",
-  }));
+  const salaryLedger = mySlips.map((s) => {
+    const advanceDeductedPaise = myAdvances
+      .filter(
+        (a) =>
+          a.status === "APPROVED" &&
+          a.deductedInPayrollRunId === s.payrollRunId
+      )
+      .reduce((sum, a) => sum + a.approvedAmountPaise, 0);
+    return {
+      ...s,
+      monthYear: runMap.get(s.payrollRunId) ?? "Payroll",
+      advanceDeductedPaise,
+    };
+  });
 
   if (req.nextUrl.searchParams.get("format") === "salary_pdf") {
     const branding = await getCollegeBranding(ctx.tenantId, emp?.instituteId ?? null);
@@ -171,6 +195,8 @@ export async function GET(req: NextRequest) {
     recentAttendance: recentAtt,
     leaves: myLeaves,
     salaryLedger,
+    advances: myAdvances,
+    unadjustedAdvancePaise,
     employee: emp,
     birthday,
   });
@@ -195,6 +221,12 @@ const postSchema = z.discriminatedUnion("action", [
     days: z.number().int().min(1).max(60),
     reason: z.string().min(2),
   }),
+  z.object({
+    action: z.literal("REQUEST_ADVANCE"),
+    amountPaise: z.number().int().min(100),
+    reason: z.string().min(2),
+    monthYear: z.string().min(3),
+  }),
 ]);
 
 export async function POST(req: NextRequest) {
@@ -216,34 +248,78 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
 
   if (d.action === "PUNCH_IN" || d.action === "PUNCH_OUT") {
-    const campusLoc = await getInstituteCampusLocation(ctx.tenantId, emp?.instituteId ?? null);
-    if (campusLoc) {
-      if (d.latitude == null || d.longitude == null) {
-        return NextResponse.json(
-          {
-            error: "Location permission is required to In/Out. Please enable GPS on your device.",
-            code: "LOCATION_REQUIRED",
-          },
-          { status: 403 }
-        );
+    const commonIds = await getCommonStaffIds(ctx.tenantId);
+    const isCommon = Boolean(emp && commonIds.includes(emp.id));
+
+    if (isCommon) {
+      const allLocs = Object.values(await getAllCampusLocations(ctx.tenantId));
+      if (allLocs.length > 0) {
+        if (d.latitude == null || d.longitude == null) {
+          return NextResponse.json(
+            {
+              error: "Location permission is required to In/Out. Please enable GPS on your device.",
+              code: "LOCATION_REQUIRED",
+            },
+            { status: 403 }
+          );
+        }
+        let minDist = Infinity;
+        let withinAny = false;
+        let minAllowed = 1;
+        for (const loc of allLocs) {
+          const dist = haversineDistanceMeters(d.latitude, d.longitude, loc.lat, loc.lng);
+          const allowed = loc.radiusMeters ?? 1;
+          if (dist < minDist) {
+            minDist = dist;
+            minAllowed = allowed;
+          }
+          if (dist <= allowed) {
+            withinAny = true;
+            break;
+          }
+        }
+        if (!withinAny) {
+          return NextResponse.json(
+            {
+              error: "You are not in the College premise, unable to In/out.",
+              code: "OUTSIDE_PREMISE",
+              distanceMeters: Math.round(minDist * 10) / 10,
+              allowedRadiusMeters: minAllowed,
+            },
+            { status: 403 }
+          );
+        }
       }
-      const dist = haversineDistanceMeters(
-        d.latitude,
-        d.longitude,
-        campusLoc.lat,
-        campusLoc.lng
-      );
-      const allowed = campusLoc.radiusMeters ?? 1;
-      if (dist > allowed) {
-        return NextResponse.json(
-          {
-            error: "You are not in the College premise, unable to In/out.",
-            code: "OUTSIDE_PREMISE",
-            distanceMeters: Math.round(dist * 10) / 10,
-            allowedRadiusMeters: allowed,
-          },
-          { status: 403 }
+    } else {
+      const campusLoc = await getInstituteCampusLocation(ctx.tenantId, emp?.instituteId ?? null);
+      if (campusLoc) {
+        if (d.latitude == null || d.longitude == null) {
+          return NextResponse.json(
+            {
+              error: "Location permission is required to In/Out. Please enable GPS on your device.",
+              code: "LOCATION_REQUIRED",
+            },
+            { status: 403 }
+          );
+        }
+        const dist = haversineDistanceMeters(
+          d.latitude,
+          d.longitude,
+          campusLoc.lat,
+          campusLoc.lng
         );
+        const allowed = campusLoc.radiusMeters ?? 1;
+        if (dist > allowed) {
+          return NextResponse.json(
+            {
+              error: "You are not in the College premise, unable to In/out.",
+              code: "OUTSIDE_PREMISE",
+              distanceMeters: Math.round(dist * 10) / 10,
+              allowedRadiusMeters: allowed,
+            },
+            { status: 403 }
+          );
+        }
       }
     }
   }
@@ -309,6 +385,47 @@ export async function POST(req: NextRequest) {
       .returning();
 
     return NextResponse.json({ attendance: row });
+  }
+
+  if (d.action === "REQUEST_ADVANCE") {
+    if (!emp) {
+      return NextResponse.json(
+        { error: "Employee profile not linked. Contact HR/Admin." },
+        { status: 400 }
+      );
+    }
+    const existingAdvs = await getSalaryAdvances(ctx.tenantId);
+    const newAdv = {
+      id: `adv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      employeeId: emp.id,
+      userId: ctx.userId,
+      staffName: emp.fullName,
+      employeeCode: emp.employeeCode,
+      requestedAmountPaise: d.amountPaise,
+      approvedAmountPaise: d.amountPaise,
+      reason: d.reason,
+      monthYear: d.monthYear,
+      status: "PENDING" as const,
+      rejectionReason: null,
+      deductedInPayrollRunId: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    await saveSalaryAdvances(ctx.tenantId, [newAdv, ...existingAdvs]);
+
+    await db.insert(notifications).values({
+      tenantId: ctx.tenantId,
+      channel: "IN_APP",
+      title: "Salary Advance Request",
+      body: `${emp.fullName} (${emp.employeeCode}) requested salary advance of ${formatPaise(
+        d.amountPaise
+      )} for ${d.monthYear}.`,
+      status: "SENT",
+      createdBy: ctx.userId,
+    });
+
+    return NextResponse.json({ advance: newAdv });
   }
 
   // APPLY_LEAVE

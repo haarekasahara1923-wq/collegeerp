@@ -41,7 +41,19 @@ interface SalaryRow {
   tds192Paise: number;
   lwpDays: number;
   lwpDeductionPaise: number;
+  advanceDeductedPaise?: number;
   netPayPaise: number;
+}
+interface SalaryAdvanceRow {
+  id: string;
+  requestedAmountPaise: number;
+  approvedAmountPaise: number;
+  reason: string;
+  monthYear: string;
+  status: "PENDING" | "APPROVED" | "REJECTED";
+  rejectionReason?: string | null;
+  deductedInPayrollRunId?: string | null;
+  createdAt: string;
 }
 
 interface BirthdayInfo {
@@ -66,6 +78,12 @@ export default function StaffDashboardPage() {
   const [recentAtt, setRecentAtt] = useState<AttRecord[]>([]);
   const [leaves, setLeaves] = useState<LeaveRow[]>([]);
   const [salaryLedger, setSalaryLedger] = useState<SalaryRow[]>([]);
+  const [advances, setAdvances] = useState<SalaryAdvanceRow[]>([]);
+  const [unadjustedAdvancePaise, setUnadjustedAdvancePaise] = useState(0);
+  const [advRupees, setAdvRupees] = useState("5000");
+  const [advReason, setAdvReason] = useState("");
+  const [advMonth, setAdvMonth] = useState("DEC-2026");
+  const [advMsg, setAdvMsg] = useState("");
   const [birthday, setBirthday] = useState<BirthdayInfo | null>(null);
   const [punchMsg, setPunchMsg] = useState("");
   const [punching, setPunching] = useState(false);
@@ -89,6 +107,8 @@ export default function StaffDashboardPage() {
     setRecentAtt(d.recentAttendance ?? []);
     setLeaves(d.leaves ?? []);
     setSalaryLedger(d.salaryLedger ?? []);
+    setAdvances(d.advances ?? []);
+    setUnadjustedAdvancePaise(d.unadjustedAdvancePaise ?? 0);
     setBirthday(d.birthday ?? null);
   }
 
@@ -170,6 +190,31 @@ export default function StaffDashboardPage() {
       setReason("");
       await load();
     }
+  }
+
+  async function requestAdvance(e: React.FormEvent) {
+    e.preventDefault();
+    setAdvMsg("");
+    const amountPaise = Math.round(Number(advRupees || 0) * 100);
+    if (amountPaise < 100) return;
+    const res = await fetch("/api/staff/portal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "REQUEST_ADVANCE",
+        amountPaise,
+        reason: advReason,
+        monthYear: advMonth,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setAdvMsg(d.error || "Failed to submit advance request");
+      return;
+    }
+    setAdvReason("");
+    setAdvMsg("Salary advance request sent to Super Admin / HR!");
+    await load();
   }
 
   const formatTime = (iso: string | null) =>
@@ -363,10 +408,110 @@ export default function StaffDashboardPage() {
         </Card>
       </div>
 
+      {/* Salary Advance Request & Real-Time Status Notification */}
+      <div className="grid lg:grid-cols-2 gap-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Request Salary Advance (Partial Payment)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={requestAdvance} className="space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <Label className="text-xs">Advance Amount (₹)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={advRupees}
+                    onChange={(e) => setAdvRupees(e.target.value)}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Month</Label>
+                  <Input
+                    value={advMonth}
+                    onChange={(e) => setAdvMonth(e.target.value)}
+                    required
+                    className="mt-1"
+                  />
+                </div>
+              </div>
+              <div>
+                <Label className="text-xs">Reason</Label>
+                <Input
+                  placeholder="Personal / Medical / Emergency..."
+                  value={advReason}
+                  onChange={(e) => setAdvReason(e.target.value)}
+                  required
+                  className="mt-1"
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                <Button type="submit" size="sm">Submit Advance Request</Button>
+                {advMsg && <span className="text-xs text-emerald-600">{advMsg}</span>}
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Salary Advance Notifications ({advances.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs">
+            {advances.map((a) => (
+              <div key={a.id} className="p-2.5 rounded border flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold">
+                    Requested: {formatPaise(a.requestedAmountPaise)} ({a.monthYear})
+                  </div>
+                  <div className="text-slate-500">Reason: {a.reason}</div>
+                  {a.status === "APPROVED" && (
+                    <div className="text-emerald-600 font-medium mt-0.5">
+                      Approved Amount: {formatPaise(a.approvedAmountPaise)} — Will be deducted from salary ledger
+                    </div>
+                  )}
+                  {a.status === "REJECTED" && (
+                    <div className="text-red-600 mt-0.5">
+                      Rejected: {a.rejectionReason || "Not approved"}
+                    </div>
+                  )}
+                </div>
+                <Badge
+                  variant={
+                    a.status === "APPROVED"
+                      ? "success"
+                      : a.status === "REJECTED"
+                      ? "danger"
+                      : "warning"
+                  }
+                >
+                  {a.status}
+                </Badge>
+              </div>
+            ))}
+            {advances.length === 0 && (
+              <p className="text-slate-500">No salary advance requests yet.</p>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       {/* My Salary Ledger */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-base">My Salary Ledger ({salaryLedger.length})</CardTitle>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">My Salary Ledger ({salaryLedger.length})</CardTitle>
+            {unadjustedAdvancePaise > 0 && (
+              <p className="text-xs text-amber-600 font-medium mt-0.5">
+                Pending Advance to be deducted at month-end: {formatPaise(unadjustedAdvancePaise)}
+              </p>
+            )}
+          </div>
           <a href="/api/staff/portal?format=salary_pdf">
             <Button size="sm" variant="outline">
               <FileText className="h-3.5 w-3.5" /> Download Salary Ledger PDF
@@ -381,7 +526,8 @@ export default function StaffDashboardPage() {
                 <th className="py-2 pr-3">Gross</th>
                 <th className="py-2 pr-3">PF+ESI+PT+TDS</th>
                 <th className="py-2 pr-3">LWP Days / Ded.</th>
-                <th className="py-2 pr-3">Net Salary</th>
+                <th className="py-2 pr-3">Advance Ded.</th>
+                <th className="py-2 pr-3">Remaining Net Salary</th>
                 <th className="py-2">Payslip PDF</th>
               </tr>
             </thead>
@@ -396,6 +542,9 @@ export default function StaffDashboardPage() {
                   <td className="py-2 pr-3 text-red-600">
                     {s.lwpDays}d ({formatPaise(s.lwpDeductionPaise)})
                   </td>
+                  <td className="py-2 pr-3 text-amber-600">
+                    {formatPaise(s.advanceDeductedPaise ?? 0)}
+                  </td>
                   <td className="py-2 pr-3 font-bold text-emerald-600">{formatPaise(s.netPayPaise)}</td>
                   <td className="py-2">
                     <a href={`/api/hr/payslip/${s.id}`}>
@@ -406,7 +555,7 @@ export default function StaffDashboardPage() {
               ))}
               {salaryLedger.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="py-4 text-center text-slate-500">
+                  <td colSpan={7} className="py-4 text-center text-slate-500">
                     No salary slips generated yet.
                   </td>
                 </tr>
