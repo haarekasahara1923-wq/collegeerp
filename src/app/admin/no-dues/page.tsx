@@ -9,6 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatPaise } from "@/lib/utils";
+import { useUiPrefs } from "@/components/providers";
 
 interface Inst {
   id: string;
@@ -47,11 +48,12 @@ interface NoDuesRow {
 }
 
 export default function NoDuesCertificatePage() {
+  const { selectedCollegeId } = useUiPrefs();
   const [institutes, setInstitutes] = useState<Inst[]>([]);
   const [programs, setPrograms] = useState<Prog[]>([]);
   const [rows, setRows] = useState<NoDuesRow[]>([]);
 
-  const [filterInstId, setFilterInstId] = useState("");
+  const [filterInstId, setFilterInstId] = useState(selectedCollegeId);
   const [filterProgId, setFilterProgId] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [onlyCompleted, setOnlyCompleted] = useState(false);
@@ -68,6 +70,11 @@ export default function NoDuesCertificatePage() {
     setPrograms(d.programs ?? []);
     setRows(d.rows ?? []);
   }
+
+  useEffect(() => {
+    setFilterInstId(selectedCollegeId);
+    setFilterProgId("");
+  }, [selectedCollegeId]);
 
   useEffect(() => {
     load(filterInstId, filterProgId);

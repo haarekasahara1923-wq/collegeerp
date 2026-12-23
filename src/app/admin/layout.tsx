@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/db";
-import { tenants } from "@/db/schema";
+import { institutes, tenants } from "@/db/schema";
 import { PortalShell, type NavItem } from "@/components/layout/portal-shell";
 import { AdminQuickSwitchBar } from "@/components/layout/admin-quick-switch-bar";
 
@@ -49,16 +49,34 @@ export default async function AdminLayout({
 
   let tenantName = "CollegeOS";
   let tenantCode: string | null = null;
+  let colleges: Array<{ id: string; name: string; shortName: string; instituteCode: string }> = [];
   if (session.user.tenantId) {
-    const [tenant] = await db
-      .select({ name: tenants.name, tenantCode: tenants.tenantCode })
-      .from(tenants)
-      .where(eq(tenants.id, session.user.tenantId))
-      .limit(1);
+    const [[tenant], instList] = await Promise.all([
+      db
+        .select({ name: tenants.name, tenantCode: tenants.tenantCode })
+        .from(tenants)
+        .where(eq(tenants.id, session.user.tenantId))
+        .limit(1),
+      db
+        .select({
+          id: institutes.id,
+          name: institutes.name,
+          shortName: institutes.shortName,
+          instituteCode: institutes.instituteCode,
+        })
+        .from(institutes)
+        .where(
+          and(
+            eq(institutes.tenantId, session.user.tenantId),
+            isNull(institutes.deletedAt)
+          )
+        ),
+    ]);
     if (tenant) {
       tenantName = tenant.name;
       tenantCode = tenant.tenantCode;
     }
+    colleges = instList;
   }
 
   return (
@@ -70,7 +88,7 @@ export default async function AdminLayout({
       collegeId={tenantCode}
       navItems={ADMIN_NAV}
     >
-      <AdminQuickSwitchBar />
+      <AdminQuickSwitchBar colleges={colleges} />
       {children}
     </PortalShell>
   );

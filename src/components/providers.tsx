@@ -10,6 +10,8 @@ interface UiPrefsContextValue {
   toggleLang: () => void;
   dark: boolean;
   toggleDark: () => void;
+  selectedCollegeId: string;
+  setSelectedCollegeId: (id: string) => void;
 }
 
 const UiPrefsContext = createContext<UiPrefsContextValue>({
@@ -17,6 +19,8 @@ const UiPrefsContext = createContext<UiPrefsContextValue>({
   toggleLang: () => {},
   dark: false,
   toggleDark: () => {},
+  selectedCollegeId: "",
+  setSelectedCollegeId: () => {},
 });
 
 export function useUiPrefs() {
@@ -26,8 +30,13 @@ export function useUiPrefs() {
 export function Providers({ children }: { children: React.ReactNode }) {
   const [lang, setLang] = useState<Lang>("en");
   const [dark, setDark] = useState(false);
+  const [selectedCollegeId, setSelectedCollegeIdState] = useState("");
 
   useEffect(() => {
+    const savedCollege = localStorage.getItem("collegeos_selected_college");
+    if (savedCollege) {
+      setSelectedCollegeIdState(savedCollege);
+    }
     const savedLang = localStorage.getItem("collegeos_lang");
     if (savedLang === "hi" || savedLang === "en") {
       setLang(savedLang);
@@ -61,9 +70,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const setSelectedCollegeId = (id: string) => {
+    setSelectedCollegeIdState(id);
+    if (id) {
+      localStorage.setItem("collegeos_selected_college", id);
+    } else {
+      localStorage.removeItem("collegeos_selected_college");
+    }
+  };
+
   return (
     <SessionProvider>
-      <UiPrefsContext.Provider value={{ lang, toggleLang, dark, toggleDark }}>
+      <UiPrefsContext.Provider
+        value={{ lang, toggleLang, dark, toggleDark, selectedCollegeId, setSelectedCollegeId }}
+      >
         {children}
       </UiPrefsContext.Provider>
     </SessionProvider>

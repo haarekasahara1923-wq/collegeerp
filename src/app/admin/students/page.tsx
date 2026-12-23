@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { useUiPrefs } from "@/components/providers";
 
 interface StudentRow {
   id: string;
@@ -61,7 +62,8 @@ export default function StudentsSisPage() {
   const [editDocs, setEditDocs] = useState<Record<string, { name: string; mimeType: string; dataUrl: string }>>({});
 
   // Search & Filter State (matching Fee Management + Consultant-wise)
-  const [filterInstId, setFilterInstId] = useState("");
+  const { selectedCollegeId } = useUiPrefs();
+  const [filterInstId, setFilterInstId] = useState(selectedCollegeId);
   const [filterProgId, setFilterProgId] = useState("");
   const [filterCategory, setFilterCategory] = useState("");
   const [filterConsultantId, setFilterConsultantId] = useState("");
@@ -78,6 +80,10 @@ export default function StudentsSisPage() {
     setConsultants(d.consultants ?? []);
     setUnivMarksheets(d.marksheets ?? []);
   }
+
+  useEffect(() => {
+    setFilterInstId(selectedCollegeId);
+  }, [selectedCollegeId]);
 
   useEffect(() => {
     load();

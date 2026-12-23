@@ -17,6 +17,7 @@ import { Select } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatPaise, toPaise } from "@/lib/utils";
+import { useUiPrefs } from "@/components/providers";
 
 interface Inst {
   id: string;
@@ -54,12 +55,13 @@ interface InventoryItem {
 }
 
 export default function InventoryStockPage() {
+  const { selectedCollegeId } = useUiPrefs();
   const [institutes, setInstitutes] = useState<Inst[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
 
   // Filters
   const [sectionFilter, setSectionFilter] = useState("");
-  const [instFilter, setInstFilter] = useState("");
+  const [instFilter, setInstFilter] = useState(selectedCollegeId);
   const [searchTerm, setSearchTerm] = useState("");
 
   // Add Product Form
@@ -102,6 +104,11 @@ export default function InventoryStockPage() {
     setItems(d.items ?? []);
     if (!instId && d.institutes?.[0]) setInstId(d.institutes[0].id);
   }
+
+  useEffect(() => {
+    setInstFilter(selectedCollegeId);
+    if (selectedCollegeId) setInstId(selectedCollegeId);
+  }, [selectedCollegeId]);
 
   useEffect(() => {
     load();
