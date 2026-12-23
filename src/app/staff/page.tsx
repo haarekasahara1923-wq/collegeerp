@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { LogIn, LogOut, CalendarPlus, FileText, Download } from "lucide-react";
+import { LogIn, LogOut, CalendarPlus, FileText, Download, MapPin, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +68,10 @@ export default function StaffDashboardPage() {
   const [salaryLedger, setSalaryLedger] = useState<SalaryRow[]>([]);
   const [birthday, setBirthday] = useState<BirthdayInfo | null>(null);
   const [punchMsg, setPunchMsg] = useState("");
+  const [punching, setPunching] = useState(false);
+  const [geoPopup, setGeoPopup] = useState<{ title: string; message: string; detail?: string } | null>(
+    null
+  );
 
   // Leave form
   const [leaveType, setLeaveType] = useState<"CL" | "EL" | "ML" | "DL" | "LWP">("CL");
@@ -94,16 +98,54 @@ export default function StaffDashboardPage() {
     return () => clearInterval(timer);
   }, []);
 
+  function getCurrentCoords(): Promise<{ latitude: number; longitude: number }> {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error("GPS / Geolocation is not supported on this device."));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          }),
+        () => reject(new Error("Unable to read GPS location. Please allow Location access on your phone.")),
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  }
+
   async function handlePunch(action: "PUNCH_IN" | "PUNCH_OUT") {
     setPunchMsg("");
+    setPunching(true);
+    let coords: { latitude?: number; longitude?: number } = {};
+    try {
+      coords = await getCurrentCoords();
+    } catch {
+      // Proceed; if college geofence is configured, server will return LOCATION_REQUIRED
+    }
+
     const res = await fetch("/api/staff/portal", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...coords }),
     });
+    setPunching(false);
     const d = await res.json();
     if (!res.ok) {
-      setPunchMsg(d.error || "Action failed");
+      if (d.code === "OUTSIDE_PREMISE" || d.code === "LOCATION_REQUIRED") {
+        setGeoPopup({
+          title: "Outside College Premise",
+          message: d.error || "You are not in the College premise, unable to In/out.",
+          detail:
+            d.distanceMeters != null
+              ? `Current distance from college campus: ${d.distanceMeters}m (Allowed: ${d.allowedRadiusMeters}m)`
+              : undefined,
+        });
+      } else {
+        setPunchMsg(d.error || "Action failed");
+      }
       return;
     }
     setPunchMsg(action === "PUNCH_IN" ? "Clocked IN successfully!" : "Clocked OUT successfully!");
@@ -186,20 +228,51 @@ export default function StaffDashboardPage() {
           </div>
 
           <div className="flex gap-3">
-            <Button onClick={() => handlePunch("PUNCH_IN")} disabled={Boolean(todayAtt?.inTime)}>
-              <LogIn className="h-4 w-4" /> Clock IN (Arrival)
+            <Button
+              onClick={() => handlePunch("PUNCH_IN")}
+              disabled={punching || Boolean(todayAtt?.inTime)}
+            >
+              <LogIn className="h-4 w-4" /> {punching ? "Verifying GPS..." : "Clock IN (Arrival)"}
             </Button>
             <Button
               variant="outline"
               onClick={() => handlePunch("PUNCH_OUT")}
-              disabled={!todayAtt?.inTime || Boolean(todayAtt?.outTime)}
+              disabled={punching || !todayAtt?.inTime || Boolean(todayAtt?.outTime)}
             >
-              <LogOut className="h-4 w-4" /> Clock OUT (Departure)
+              <LogOut className="h-4 w-4" /> {punching ? "Verifying GPS..." : "Clock OUT (Departure)"}
             </Button>
           </div>
           {punchMsg && <div className="w-full text-xs text-emerald-600">{punchMsg}</div>}
         </CardContent>
       </Card>
+
+      {/* Geofence Alert Pop-up */}
+      {geoPopup && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3 text-red-600">
+              <div className="h-10 w-10 rounded-full bg-red-50 dark:bg-red-950 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base">{geoPopup.title}</h3>
+                <p className="text-xs text-slate-500 flex items-center gap-1">
+                  <MapPin className="h-3 w-3" /> College Campus Geofence Check
+                </p>
+              </div>
+            </div>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+              {geoPopup.message}
+            </p>
+            {geoPopup.detail && (
+              <p className="text-xs text-slate-500">{geoPopup.detail}</p>
+            )}
+            <div className="flex justify-end">
+              <Button onClick={() => setGeoPopup(null)}>OK</Button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Apply for Leave & Real-Time Leave Status */}
       <div className="grid lg:grid-cols-2 gap-6">

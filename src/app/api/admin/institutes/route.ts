@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { institutes, tenants } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
 import { writeAuditLog } from "@/lib/audit";
+import { getAllCampusLocations, saveInstituteCampusLocation } from "@/lib/geo";
 
 export async function GET() {
   let ctx;
@@ -14,12 +15,20 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const list = await db
-    .select()
-    .from(institutes)
-    .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt)));
+  const [list, locs] = await Promise.all([
+    db
+      .select()
+      .from(institutes)
+      .where(and(eq(institutes.tenantId, ctx.tenantId), isNull(institutes.deletedAt))),
+    getAllCampusLocations(ctx.tenantId),
+  ]);
 
-  return NextResponse.json({ institutes: list });
+  const enriched = list.map((inst) => ({
+    ...inst,
+    campusLocation: locs[inst.id] ?? null,
+  }));
+
+  return NextResponse.json({ institutes: enriched });
 }
 
 const createInstituteSchema = z.object({
@@ -103,6 +112,10 @@ const updateProfileSchema = z.object({
   website: z.string().max(255).optional().default(""),
   affiliationNumber: z.string().max(80).optional().default(""),
   logoUrl: z.string().optional().nullable(),
+  campusLat: z.number().min(-90).max(90).optional().nullable(),
+  campusLng: z.number().min(-180).max(180).optional().nullable(),
+  campusRadiusMeters: z.number().min(1).max(5000).optional().default(1),
+  googleMapsUrl: z.string().max(500).optional().default(""),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -141,6 +154,17 @@ export async function PATCH(req: NextRequest) {
 
   if (!updated) {
     return NextResponse.json({ error: "College / Institute not found" }, { status: 404 });
+  }
+
+  if (d.campusLat != null && d.campusLng != null) {
+    await saveInstituteCampusLocation(ctx.tenantId, updated.id, {
+      lat: d.campusLat,
+      lng: d.campusLng,
+      radiusMeters: d.campusRadiusMeters ?? 1,
+      googleMapsUrl: d.googleMapsUrl.trim() || undefined,
+    });
+  } else if (d.campusLat === null && d.campusLng === null) {
+    await saveInstituteCampusLocation(ctx.tenantId, updated.id, null);
   }
 
   await writeAuditLog({

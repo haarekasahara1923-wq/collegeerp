@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Building2, Upload, Save, Trash2, CheckCircle2 } from "lucide-react";
+import { Building2, Upload, Save, Trash2, CheckCircle2, MapPin, Crosshair } from "lucide-react";
+import { parseGoogleMapsCoords } from "@/lib/geo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,6 +23,12 @@ interface InstituteProfile {
   website: string | null;
   affiliationNumber: string | null;
   logoUrl: string | null;
+  campusLocation?: {
+    lat: number;
+    lng: number;
+    radiusMeters: number;
+    googleMapsUrl?: string;
+  } | null;
 }
 
 export default function CollegeProfilePage() {
@@ -39,6 +46,10 @@ export default function CollegeProfilePage() {
   const [phone, setPhone] = useState("");
   const [website, setWebsite] = useState("");
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [googleMapsUrl, setGoogleMapsUrl] = useState("");
+  const [campusLat, setCampusLat] = useState("");
+  const [campusLng, setCampusLng] = useState("");
+  const [campusRadiusMeters, setCampusRadiusMeters] = useState("1");
 
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState("");
@@ -55,6 +66,10 @@ export default function CollegeProfilePage() {
     setPhone(inst.phone ?? "");
     setWebsite(inst.website ?? "");
     setLogoUrl(inst.logoUrl ?? null);
+    setGoogleMapsUrl(inst.campusLocation?.googleMapsUrl ?? "");
+    setCampusLat(inst.campusLocation?.lat != null ? String(inst.campusLocation.lat) : "");
+    setCampusLng(inst.campusLocation?.lng != null ? String(inst.campusLocation.lng) : "");
+    setCampusRadiusMeters(String(inst.campusLocation?.radiusMeters ?? 1));
   }
 
   async function load(keepId?: string) {
@@ -95,11 +110,43 @@ export default function CollegeProfilePage() {
     reader.readAsDataURL(file);
   }
 
+  function handleGoogleMapsInput(val: string) {
+    setGoogleMapsUrl(val);
+    const coords = parseGoogleMapsCoords(val);
+    if (coords) {
+      setCampusLat(String(coords.lat));
+      setCampusLng(String(coords.lng));
+    }
+  }
+
+  function detectCurrentLocation() {
+    if (!navigator.geolocation) {
+      setMsg("Geolocation is not supported by your browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(7));
+        const lng = Number(pos.coords.longitude.toFixed(7));
+        setCampusLat(String(lat));
+        setCampusLng(String(lng));
+        setGoogleMapsUrl(`https://www.google.com/maps?q=${lat},${lng}`);
+        setMsg("Current GPS location captured! Click Save College Profile to apply.");
+      },
+      () => {
+        setMsg("Unable to fetch current GPS location. Please allow location access or paste a Google Maps link.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
+
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedId) return;
     setSaving(true);
     setMsg("");
+    const parsedLat = campusLat.trim() ? Number(campusLat) : null;
+    const parsedLng = campusLng.trim() ? Number(campusLng) : null;
     const res = await fetch("/api/admin/institutes", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -116,6 +163,10 @@ export default function CollegeProfilePage() {
         phone,
         website,
         logoUrl,
+        campusLat: Number.isFinite(parsedLat) ? parsedLat : null,
+        campusLng: Number.isFinite(parsedLng) ? parsedLng : null,
+        campusRadiusMeters: Math.max(1, Number(campusRadiusMeters || 1)),
+        googleMapsUrl,
       }),
     });
     setSaving(false);
@@ -313,6 +364,79 @@ export default function CollegeProfilePage() {
                   onChange={(e) => setWebsite(e.target.value)}
                   className="mt-1"
                 />
+              </div>
+            </div>
+
+            {/* College Campus Google Map Location (for Staff Attendance Geofencing) */}
+            <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/40 dark:bg-blue-950/20 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold flex items-center gap-1.5 text-blue-900 dark:text-blue-200">
+                    <MapPin className="h-4 w-4 text-blue-600" /> College Campus Google Map Location (Staff In/Out Geofence)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Staff can Clock IN/OUT from mobile only within the configured radius (default: 1 meter) of this campus location.
+                  </p>
+                </div>
+                <Button type="button" size="sm" variant="outline" onClick={detectCurrentLocation}>
+                  <Crosshair className="h-3.5 w-3.5" /> Use Current GPS Location
+                </Button>
+              </div>
+
+              <div className="grid sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-4">
+                  <Label className="text-xs">Paste Google Maps Link or &quot;Lat, Lng&quot;</Label>
+                  <Input
+                    placeholder="https://www.google.com/maps/@23.2599,77.4126,18z or 23.2599, 77.4126"
+                    value={googleMapsUrl}
+                    onChange={(e) => handleGoogleMapsInput(e.target.value)}
+                    className="mt-1"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Latitude</Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="23.259933"
+                    value={campusLat}
+                    onChange={(e) => setCampusLat(e.target.value)}
+                    className="mt-1 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Longitude</Label>
+                  <Input
+                    type="number"
+                    step="any"
+                    placeholder="77.412615"
+                    value={campusLng}
+                    onChange={(e) => setCampusLng(e.target.value)}
+                    className="mt-1 font-mono"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Allowed Radius (Meters)</Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    value={campusRadiusMeters}
+                    onChange={(e) => setCampusRadiusMeters(e.target.value)}
+                    className="mt-1 font-mono"
+                  />
+                </div>
+                <div className="flex items-end">
+                  {campusLat && campusLng && (
+                    <a
+                      href={`https://www.google.com/maps?q=${campusLat},${campusLng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs text-blue-600 underline pb-2"
+                    >
+                      Verify Pin on Google Maps →
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
 

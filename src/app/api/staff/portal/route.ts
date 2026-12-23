@@ -15,6 +15,7 @@ import { requireTenantSession } from "@/lib/tenant-context";
 import { formatPaise } from "@/lib/utils";
 import { drawPremiumPdfHeader, getCollegeBranding } from "@/lib/pdf-branding";
 import { isBirthdayToday } from "@/lib/birthday-pdf";
+import { getInstituteCampusLocation, haversineDistanceMeters } from "@/lib/geo";
 
 async function resolveEmployeeForStaff(tenantId: string, userId: string) {
   const [emp] = await db
@@ -176,8 +177,16 @@ export async function GET(req: NextRequest) {
 }
 
 const postSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("PUNCH_IN") }),
-  z.object({ action: z.literal("PUNCH_OUT") }),
+  z.object({
+    action: z.literal("PUNCH_IN"),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
+  }),
+  z.object({
+    action: z.literal("PUNCH_OUT"),
+    latitude: z.number().optional(),
+    longitude: z.number().optional(),
+  }),
   z.object({
     action: z.literal("APPLY_LEAVE"),
     leaveType: z.enum(["CL", "EL", "ML", "DL", "LWP"]).default("CL"),
@@ -205,6 +214,39 @@ export async function POST(req: NextRequest) {
   const emp = await resolveEmployeeForStaff(ctx.tenantId, ctx.userId);
   const today = new Date().toISOString().slice(0, 10);
   const d = parsed.data;
+
+  if (d.action === "PUNCH_IN" || d.action === "PUNCH_OUT") {
+    const campusLoc = await getInstituteCampusLocation(ctx.tenantId, emp?.instituteId ?? null);
+    if (campusLoc) {
+      if (d.latitude == null || d.longitude == null) {
+        return NextResponse.json(
+          {
+            error: "Location permission is required to In/Out. Please enable GPS on your device.",
+            code: "LOCATION_REQUIRED",
+          },
+          { status: 403 }
+        );
+      }
+      const dist = haversineDistanceMeters(
+        d.latitude,
+        d.longitude,
+        campusLoc.lat,
+        campusLoc.lng
+      );
+      const allowed = campusLoc.radiusMeters ?? 1;
+      if (dist > allowed) {
+        return NextResponse.json(
+          {
+            error: "You are not in the College premise, unable to In/out.",
+            code: "OUTSIDE_PREMISE",
+            distanceMeters: Math.round(dist * 10) / 10,
+            allowedRadiusMeters: allowed,
+          },
+          { status: 403 }
+        );
+      }
+    }
+  }
 
   if (d.action === "PUNCH_IN") {
     const [existing] = await db
