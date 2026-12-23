@@ -27,6 +27,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: "HR & Payroll", labelHi: "वेतन", href: "/admin/hr" },
   { label: "Staff Attendance & Leaves", labelHi: "स्टाफ उपस्थिति", href: "/admin/staff-attendance" },
   { label: "Campus Operations", labelHi: "कैंपस", href: "/admin/campus" },
+  { label: "Inventory & Stock Register", labelHi: "इन्वेंटरी और स्टॉक रजिस्टर", href: "/admin/inventory" },
   { label: "Accreditation (NAAC/NIRF)", labelHi: "मान्यता", href: "/admin/accreditation" },
   { label: "Communications", labelHi: "संचार", href: "/admin/communications" },
   { label: "Settings & Export", labelHi: "सेटिंग्स", href: "/admin/settings" },
