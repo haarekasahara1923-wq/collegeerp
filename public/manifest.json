@@ -1,0 +1,18 @@
+{
+  "name": "CollegeOS — Higher Education ERP",
+  "short_name": "CollegeOS",
+  "description": "Multi-Tenant College & University ERP Portal",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

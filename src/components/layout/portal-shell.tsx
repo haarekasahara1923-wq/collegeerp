@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useUiPrefs } from "@/components/providers";
 import { ThemeLangToggle } from "@/components/ui/theme-lang-toggle";
+import { MobileBottomNav } from "@/components/layout/mobile-bottom-nav";
 
 export interface NavItem {
   label: string;
@@ -183,15 +184,17 @@ export function PortalShell({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 lg:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Button
               variant="ghost"
               size="icon"
-              className="lg:hidden"
+              className="lg:hidden shrink-0"
+              aria-label="Open menu"
               onClick={() => setMobileOpen(true)}
             >
               <Menu className="h-5 w-5" />
             </Button>
+            <span className="lg:hidden font-bold text-sm truncate">{portalTitle}</span>
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
@@ -208,8 +211,10 @@ export function PortalShell({
           <ThemeLangToggle />
         </header>
 
-        <main className="flex-1 p-4 lg:p-6 overflow-x-hidden">{children}</main>
+        <main className="flex-1 p-4 pb-24 lg:p-6 lg:pb-6 overflow-x-hidden">{children}</main>
       </div>
+
+      <MobileBottomNav userRole={userRole} navItems={navItems} />
 
       {/* Ctrl+K Quick Search Modal */}
       {searchOpen && (

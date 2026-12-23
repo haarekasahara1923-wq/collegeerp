@@ -71,7 +71,7 @@ export function AdminQuickSwitchBar({
       <Link
         href="/admin"
         className={cn(
-          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+          "hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
           isDashboardActive
             ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
             : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -84,7 +84,7 @@ export function AdminQuickSwitchBar({
       <Link
         href="/admin/students"
         className={cn(
-          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+          "hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
           isStudentsActive
             ? "bg-blue-600 text-white"
             : "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60"
@@ -95,7 +95,7 @@ export function AdminQuickSwitchBar({
       </Link>
 
       {/* Common Fee & Expenses Dropdown Button */}
-      <div className="relative" ref={dropdownRef}>
+      <div className="relative hidden lg:block" ref={dropdownRef}>
         <button
           type="button"
           onClick={() => setDropdownOpen((o) => !o)}
@@ -161,7 +161,7 @@ export function AdminQuickSwitchBar({
       <Link
         href="/admin/marksheets"
         className={cn(
-          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
+          "hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
           isMarksheetsActive
             ? "bg-purple-600 text-white"
             : "bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60"
@@ -172,7 +172,7 @@ export function AdminQuickSwitchBar({
       </Link>
 
       {/* Select College Dropdown Button */}
-      <div className="relative ml-auto" ref={collegeRef}>
+      <div className="relative w-full lg:w-auto lg:ml-auto" ref={collegeRef}>
         <button
           type="button"
           onClick={() => setCollegeMenuOpen((o) => !o)}
