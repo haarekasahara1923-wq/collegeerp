@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Upload, FileCheck, Eye, Download, Plus, Edit } from "lucide-react";
+import Link from "next/link";
+import { Upload, FileCheck, Eye, Download, Plus, Edit, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,7 @@ export default function MarksheetsPage() {
   const [deliveredDate, setDeliveredDate] = useState("");
   const [deliveredToName, setDeliveredToName] = useState("");
   const [deliveredToMobile, setDeliveredToMobile] = useState("");
+  const [duesPopup, setDuesPopup] = useState<{ message: string; duesList: string[] } | null>(null);
   const [fileData, setFileData] = useState<{
     fileName: string;
     fileMimeType: string;
@@ -102,6 +104,14 @@ export default function MarksheetsPage() {
       setDeliveredToMobile("");
       setFileData(null);
       await load();
+    } else {
+      const err = await res.json().catch(() => ({}));
+      if (err.code === "NO_DUES_REQUIRED") {
+        setDuesPopup({
+          message: err.error || "Clear the dues first!",
+          duesList: err.duesList ?? [],
+        });
+      }
     }
   }
 
@@ -119,7 +129,7 @@ export default function MarksheetsPage() {
   async function saveDeliveryEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editing) return;
-    await fetch("/api/marksheets", {
+    const res = await fetch("/api/marksheets", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -129,6 +139,17 @@ export default function MarksheetsPage() {
         deliveredToMobile: editDelMobile,
       }),
     });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      if (err.code === "NO_DUES_REQUIRED") {
+        setEditing(null);
+        setDuesPopup({
+          message: err.error || "Clear the dues first!",
+          duesList: err.duesList ?? [],
+        });
+        return;
+      }
+    }
     setEditing(null);
     await load();
   }
@@ -331,6 +352,48 @@ export default function MarksheetsPage() {
                   <Button type="submit">Save Delivery</Button>
                 </div>
               </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Clear the Dues First Pop-up */}
+      {duesPopup && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setDuesPopup(null)}
+        >
+          <Card
+            className="w-full max-w-md border-red-200 dark:border-red-900 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base text-red-600">
+                <AlertTriangle className="h-5 w-5" /> Marksheet Delivery Blocked
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p className="font-semibold">{duesPopup.message}</p>
+              {duesPopup.duesList.length > 0 && (
+                <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 space-y-1">
+                  <div className="font-semibold">Pending Dues:</div>
+                  <ul className="list-disc list-inside">
+                    {duesPopup.duesList.map((d, idx) => (
+                      <li key={idx}>{d}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <Link href="/admin/no-dues">
+                  <Button variant="outline" size="sm">
+                    Open No Dues Certificate →
+                  </Button>
+                </Link>
+                <Button size="sm" onClick={() => setDuesPopup(null)}>
+                  OK
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </div>

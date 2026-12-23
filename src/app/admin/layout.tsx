@@ -23,6 +23,7 @@ const ADMIN_NAV: NavItem[] = [
   { label: "Attendance & LMS", labelHi: "उपस्थिति", href: "/admin/attendance" },
   { label: "Exams & Results", labelHi: "परीक्षा", href: "/admin/exams" },
   { label: "Marksheets", labelHi: "अंकसूची", href: "/admin/marksheets" },
+  { label: "No Dues Certificate", labelHi: "नो ड्यूज़ प्रमाणपत्र", href: "/admin/no-dues" },
   { label: "HR & Payroll", labelHi: "वेतन", href: "/admin/hr" },
   { label: "Staff Attendance & Leaves", labelHi: "स्टाफ उपस्थिति", href: "/admin/staff-attendance" },
   { label: "Campus Operations", labelHi: "कैंपस", href: "/admin/campus" },

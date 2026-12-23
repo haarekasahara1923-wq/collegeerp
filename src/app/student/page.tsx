@@ -14,6 +14,7 @@ import { requireTenantSession } from "@/lib/tenant-context";
 import { getCollegeBranding } from "@/lib/pdf-branding";
 import { isBirthdayToday } from "@/lib/birthday-pdf";
 import { BirthdayWishCard } from "@/components/ui/birthday-wish-card";
+import { evaluateStudentNoDues } from "@/lib/no-dues";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ export default async function StudentDashboardPage() {
     )
     .limit(1);
 
-  const [demands, payments, ledger, resList, attList, noticeList, branding, progRow] = await Promise.all([
+  const [demands, payments, ledger, resList, attList, noticeList, branding, progRow, noDuesEval] = await Promise.all([
     student
       ? db
           .select()
@@ -93,6 +94,7 @@ export default async function StudentDashboardPage() {
           .where(eq(programs.id, student.programId))
           .limit(1)
       : Promise.resolve([]),
+    student ? evaluateStudentNoDues(ctx.tenantId, student.id) : Promise.resolve(null),
   ]);
 
   const studentDocs = (student?.documentsJson ?? {}) as Record<
@@ -155,6 +157,52 @@ export default async function StudentDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Digital College ID Card (Real-time) */}
+      {student && noDuesEval && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">No Dues Certificate Status</CardTitle>
+              <p className="text-xs text-slate-500">
+                Real-time clearance status from Fee Ledger &amp; Required Documents (TC / Migration).
+              </p>
+            </div>
+            {noDuesEval.allDuesCleared &&
+            (noDuesEval.noDuesCertificateId || noDuesEval.publishedToPortal) ? (
+              <a href={`/api/students/${student.id}/no-dues`}>
+                <Button size="sm">Download No Dues Certificate (PDF)</Button>
+              </a>
+            ) : (
+              <Badge variant={noDuesEval.allDuesCleared ? "success" : "danger"}>
+                {noDuesEval.allDuesCleared ? "All Dues Cleared" : "Dues Pending"}
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent className="text-xs space-y-2">
+            {!noDuesEval.allDuesCleared ? (
+              <div className="p-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 text-red-700 dark:text-red-300 space-y-1">
+                <div className="font-semibold">
+                  No Dues Certificate cannot be generated until the following dues are cleared:
+                </div>
+                <ul className="list-disc list-inside">
+                  {noDuesEval.duesList.map((d, idx) => (
+                    <li key={idx}>{d}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : noDuesEval.noDuesCertificateId || noDuesEval.publishedToPortal ? (
+              <div className="p-3 rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300">
+                Your No Dues Certificate ({noDuesEval.noDuesSerialNumber || "Generated"}) is ready. Click above to download PDF.
+              </div>
+            ) : (
+              <div className="p-3 rounded-lg border bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300">
+                All your fee and document dues are cleared! Once College Administration generates/publishes your No Dues Certificate, you can download it here.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Digital College ID Card (Real-time) */}
       {student && (

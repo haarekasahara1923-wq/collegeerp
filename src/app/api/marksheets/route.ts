@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { students, universityMarksheets } from "@/db/schema";
 import { requirePermission } from "@/lib/tenant-context";
+import { evaluateStudentNoDues } from "@/lib/no-dues";
 
 export async function GET() {
   let ctx;
@@ -88,6 +89,20 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Student not found" }, { status: 404 });
   }
 
+  if (d.deliveredDate || d.deliveredToName) {
+    const noDues = await evaluateStudentNoDues(ctx.tenantId, st.id);
+    if (!noDues?.noDuesCertificateId) {
+      return NextResponse.json(
+        {
+          error: "Please clear the dues first! No Dues Certificate must be generated before delivering this marksheet.",
+          code: "NO_DUES_REQUIRED",
+          duesList: noDues?.duesList ?? [],
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   const [created] = await db
     .insert(universityMarksheets)
     .values({
@@ -141,6 +156,32 @@ export async function PATCH(req: NextRequest) {
   }
 
   const d = parsed.data;
+  if (d.deliveredDate || d.deliveredToName) {
+    const [existingMs] = await db
+      .select({ studentId: universityMarksheets.studentId })
+      .from(universityMarksheets)
+      .where(
+        and(
+          eq(universityMarksheets.id, d.id),
+          eq(universityMarksheets.tenantId, ctx.tenantId)
+        )
+      )
+      .limit(1);
+    if (existingMs) {
+      const noDues = await evaluateStudentNoDues(ctx.tenantId, existingMs.studentId);
+      if (!noDues?.noDuesCertificateId) {
+        return NextResponse.json(
+          {
+            error: "Please clear the dues first! No Dues Certificate must be generated before delivering this marksheet.",
+            code: "NO_DUES_REQUIRED",
+            duesList: noDues?.duesList ?? [],
+          },
+          { status: 403 }
+        );
+      }
+    }
+  }
+
   const [updated] = await db
     .update(universityMarksheets)
     .set({
